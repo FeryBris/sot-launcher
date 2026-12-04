@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { onMounted, onUnmounted, ref, shallowRef, toRef, watch } from 'vue';
 import { check as checkForUpdate, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
@@ -18,6 +18,8 @@ import logo from './assets/logo.png';
 import {
   GAME_NAMES,
   init as initStore,
+  navigation,
+  type AppPage,
   playFromTray,
   playNow,
   signInWithDiscord,
@@ -35,9 +37,11 @@ import {
   setTrayUpdateAvailable,
 } from './api';
 
-type Tab = 'home' | 'sync' | 'logs' | 'raids' | 'addons' | 'backups' | 'settings';
+type Tab = AppPage;
 
-const tab = ref<Tab>('home');
+// The current page lives in the store, so any page can send the user to
+// another one (empty states: "Choose folder" -> Settings, ...).
+const tab = toRef(navigation, 'page');
 const appVersion = ref('');
 
 // False for a Linux install that isn't an AppImage (.deb/.rpm/pacman) —

@@ -154,6 +154,24 @@ export function answerConfirm(value: boolean) {
   pendingConfirmResolve = null
 }
 
+/** The app's pages (sidebar order). */
+export type AppPage = 'home' | 'sync' | 'logs' | 'raids' | 'addons' | 'backups' | 'settings'
+
+/** Which page is shown - here rather than in App.vue so an empty state on
+ *  any page can send the user where the fix is (goTo). */
+export const navigation = reactive<{ page: AppPage }>({ page: 'home' })
+
+export function goTo(page: AppPage) {
+  navigation.page = page
+}
+
+/** Whether the active game's SoT addon `name` is installed and current. */
+export function sotAddonStatus(name: string): 'missing' | 'installed' | 'unknown' {
+  if (!store.installed) return 'unknown'
+  const entry = store.installed.addons[name]
+  return entry && entry.filesPresent && !entry.disabled && !entry.deleted ? 'installed' : 'missing'
+}
+
 /** The "Sign in with Discord" modal, rendered by <SignInDialog> at the app
  *  root. Opened by an action that needs a sign-in, and when the site says the
  *  stored sign-in no longer works (docs/FOREVER_PLAN.md, Launcher, step 4). */

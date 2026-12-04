@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { PhArrowSquareOut } from '@phosphor-icons/vue';
-import { GAME_NAMES, store, supports } from '../store';
+import { GAME_NAMES, askToSignIn, currentGamePath, goTo, sotAddonStatus, store, supports } from '../store';
 import { openCharacterPage } from '../api';
 import type { SyncedCharacter } from '../types';
 import MyLoot from '../components/MyLoot.vue';
@@ -61,17 +61,37 @@ const RACE_KEY: Record<string, string> = {
   BloodElf: 'blood_elf',
 };
 
+const gameName = computed(() => GAME_NAMES[store.settings.activeClient]);
+const characterAddon = computed(() => sotAddonStatus('SoTCharacterSync'));
+
+// Re-render "5 min ago" once a minute.
+const now = ref(Date.now());
+let timer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 60_000)));
+onUnmounted(() => clearInterval(timer));
+
+function ago(ms: number): string {
+  const minutes = Math.floor((now.value - ms) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(ms).toLocaleString();
+}
+
 function portraitSrc(character: SyncedCharacter): string {
   const gender = (character.gender ?? 'Male').toLowerCase();
-  const race = RACE_KEY[character.race] ?? character.race.toLowerCase();
-  const cls = CLASS_KEY[character.class.toUpperCase()] ?? character.class.toLowerCase();
+  // Forever can have races and classes WotLK's portraits don't: fall back
+  // to the class icon, never crash the page on a missing field.
+  const race = RACE_KEY[character.race ?? ''] ?? (character.race ?? '').toLowerCase();
+  const cls = CLASS_KEY[(character.class ?? '').toUpperCase()] ?? (character.class ?? '').toLowerCase();
   const file = `${gender}-${race}-${cls}.webp`;
   const classIconFile = `${cls.replace(/_/g, '')}.webp`;
   return portraitsByFile[file] ?? classIconsByFile[classIconFile] ?? portraitsByFile['blank.webp'];
 }
 
-function classIconSrc(rawClass: string): string {
-  const cls = CLASS_KEY[rawClass.toUpperCase()] ?? rawClass.toLowerCase();
+function classIconSrc(rawClass: string | undefined): string {
+  const cls = CLASS_KEY[(rawClass ?? '').toUpperCase()] ?? (rawClass ?? '').toLowerCase();
   const classIconFile = `${cls.replace(/_/g, '')}.webp`;
   return classIconsByFile[classIconFile] ?? portraitsByFile['blank.webp'];
 }
@@ -90,8 +110,8 @@ const CLASS_COLOR: Record<string, string> = {
   WARLOCK: '#9482C9',
   DRUID: '#FF7D0A',
 };
-function classColor(rawClass: string): string {
-  return CLASS_COLOR[rawClass.toUpperCase()] ?? '#c9cdd6';
+function classColor(rawClass: string | undefined): string {
+  return CLASS_COLOR[(rawClass ?? '').toUpperCase()] ?? '#c9cdd6';
 }
 
 // Highest level first; within the same level, higher guild rank first
@@ -130,9 +150,22 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
         game with Play.
       </div>
 
+      <!-- Empty states: say what's missing, offer the button that fixes it. -->
+      <div v-else-if="!currentGamePath()" class="empty">
+        <p>No {{ gameName }} folder chosen yet — SoT Companion reads your characters from it.</p>
+        <button class="action" @click="goTo('settings')">Choose the {{ gameName }} folder</button>
+      </div>
+
+      <div v-else-if="!store.guildSyncData.length && characterAddon === 'missing'" class="empty">
+        <p>The SoTCharacterSync addon isn't installed in your {{ gameName }} folder yet.</p>
+        <button class="action" @click="goTo('addons')">Install SoT addons</button>
+      </div>
+
       <div v-else-if="!store.guildSyncData.length" class="empty">
-        No character data yet — log in as a Stalkers of Time member with the SoTCharacterSync addon
-        installed.
+        <p>
+          No character data yet. Log in to a Stalkers of Time character once with SoTCharacterSync
+          enabled — it appears here when you log out.
+        </p>
       </div>
 
       <template v-else>
@@ -163,10 +196,28 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
             </button>
           </div>
         </div>
-        <p v-if="!store.settings.discordSignedIn" class="hint">
-          Sign in with Discord (sidebar) to sync these to the website.
-        </p>
-        <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
+        <!-- Upload state, with the next step when something's wrong. -->
+        <div class="upload-status">
+          <template v-if="!store.settings.discordSignedIn">
+            <span>Not uploaded — sign in so the website gets these characters.</span>
+            <button class="action" @click="askToSignIn('Sign in with Discord to upload your characters to the website.')">
+              Sign in
+            </button>
+          </template>
+          <template v-else-if="store.guildSyncing">
+            <span>Uploading…</span>
+          </template>
+          <template v-else-if="store.guildSyncError">
+            <span class="error">Upload failed: {{ store.guildSyncError }}</span>
+            <button class="action" @click="goTo('sync')">Open Sync</button>
+          </template>
+          <template v-else-if="store.guildLastSyncedAt">
+            <span>Uploaded to the website {{ ago(store.guildLastSyncedAt) }}.</span>
+          </template>
+          <template v-else>
+            <span>Uploads automatically when the addon saves (log out or /reload).</span>
+          </template>
+        </div>
       </template>
     </section>
 
@@ -340,6 +391,39 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
   color: var(--text-dim);
   font-size: 13px;
   padding: 16px 0;
+}
+
+.empty p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+
+.action {
+  background: var(--accent);
+  color: #062028;
+  border: none;
+  border-radius: var(--radius);
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.action:hover {
+  filter: brightness(1.1);
+}
+
+.upload-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.upload-status .error {
+  color: var(--danger);
 }
 
 .empty.error {

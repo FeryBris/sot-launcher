@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { GAME_NAMES, signInWithDiscord, store, syncCharactersNow, syncRosterNow, withSignIn } from '../store';
+import {
+  GAME_NAMES,
+  askToSignIn,
+  goTo,
+  sotAddonStatus,
+  store,
+  syncCharactersNow,
+  syncRosterNow,
+  withSignIn,
+} from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
@@ -55,7 +64,12 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       <label>Not signed in</label>
       <p class="hint">Nothing is uploaded until you sign in with Discord.</p>
       <div class="row">
-        <button class="btn accent" @click="signInWithDiscord">Sign in with Discord</button>
+        <button
+          class="btn accent"
+          @click="askToSignIn('Sign in with Discord so your characters and the guild roster reach the website.')"
+        >
+          Sign in with Discord
+        </button>
       </div>
     </section>
 
@@ -102,7 +116,11 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       </div>
       <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
 
-      <p v-if="!characters.length" class="empty">
+      <div v-if="!characters.length && sotAddonStatus('SoTCharacterSync') === 'missing'" class="empty">
+        <p>SoTCharacterSync isn't installed in your {{ gameName }} folder yet.</p>
+        <button class="btn accent" @click="goTo('addons')">Install SoT addons</button>
+      </div>
+      <p v-else-if="!characters.length" class="empty">
         No character data yet — log in to a guild character with SoTCharacterSync enabled. Each
         character you play on this PC appears here.
       </p>
@@ -162,7 +180,11 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
       <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
 
-      <p v-if="!roster || !roster.members.length" class="empty">
+      <div v-if="(!roster || !roster.members.length) && sotAddonStatus('SoTGuildSync') === 'missing'" class="empty">
+        <p>SoTGuildSync isn't installed in your {{ gameName }} folder yet. Only the guild master needs it.</p>
+        <button class="btn accent" @click="goTo('addons')">Install SoT addons</button>
+      </div>
+      <p v-else-if="!roster || !roster.members.length" class="empty">
         No guild roster yet. SoTGuildSync saves the roster only on the guild master's client — log in
         as the guild master with the addon enabled.
       </p>
@@ -295,6 +317,10 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
 .sync-btn {
   margin-left: auto;
   padding: 6px 12px;
+}
+
+.empty p {
+  margin: 0 0 10px;
 }
 
 .empty {
