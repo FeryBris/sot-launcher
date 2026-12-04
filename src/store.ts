@@ -476,6 +476,35 @@ async function syncGuildRosterToWeb() {
   }
 }
 
+/** Sync page's "Sync now": re-read SoTCharacterSync's data and upload it
+ *  right away, without the auto-sync debounce. A successful upload counts
+ *  for auto-sync too, so the same snapshot isn't sent again a minute later. */
+export async function syncCharactersNow() {
+  if (store.guildSyncing) return
+  await refreshGuildSyncData()
+  await syncGuildDataToWeb()
+  if (!store.guildSyncError) {
+    lastAutoSyncSnapshot = guildSyncSnapshot(store.guildSyncData)
+    store.guildLastSyncedAt = Date.now()
+  }
+}
+
+/** Same as syncCharactersNow, for SoTGuildSync's roster. */
+export async function syncRosterNow() {
+  if (store.guildRosterSyncing) return
+  await refreshGuildRoster()
+  if (!store.guildRoster || store.guildRoster.members.length === 0) {
+    store.guildRosterSyncError = 'No guild roster found yet — log in as the guild master with SoTGuildSync enabled.'
+    return
+  }
+  const updatedAt = store.guildRoster.updatedAt
+  await syncGuildRosterToWeb()
+  if (!store.guildRosterSyncError) {
+    lastAutoRosterSyncedAt = updatedAt
+    store.guildRosterLastSyncedAt = Date.now()
+  }
+}
+
 /** Opens the guild site's Discord sign-in in the system browser; the result
  *  comes back asynchronously via the discord-paired event, not this call. */
 export async function signInWithDiscord() {

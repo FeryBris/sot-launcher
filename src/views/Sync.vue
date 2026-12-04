@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { GAME_NAMES, signInWithDiscord, store } from '../store';
+import { GAME_NAMES, signInWithDiscord, store, syncCharactersNow, syncRosterNow } from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
@@ -56,6 +56,13 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
           {{ store.guildSyncData.length }} character(s) found · last upload
           {{ ago(store.guildLastSyncedAt) }}
         </span>
+        <button
+          v-if="store.settings.discordSignedIn && !store.guildSyncing && (store.guildSyncError || !store.guildLastSyncedAt)"
+          class="btn sync-btn"
+          @click="syncCharactersNow"
+        >
+          {{ store.guildSyncError ? 'Retry' : 'Sync now' }}
+        </button>
       </div>
       <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
       <p v-else-if="!store.guildSyncData.length" class="hint">
@@ -73,6 +80,13 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
         <span class="detail">
           {{ rosterMembers }} member(s) found · last upload {{ ago(store.guildRosterLastSyncedAt) }}
         </span>
+        <button
+          v-if="store.settings.discordSignedIn && !store.guildRosterSyncing && (store.guildRosterSyncError || !store.guildRosterLastSyncedAt)"
+          class="btn sync-btn"
+          @click="syncRosterNow"
+        >
+          {{ store.guildRosterSyncError ? 'Retry' : 'Sync now' }}
+        </button>
       </div>
       <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
       <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
@@ -141,5 +155,11 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
 .detail {
   font-size: 13px;
   color: var(--text);
+}
+
+/* Pushed to the right end of the status row. */
+.sync-btn {
+  margin-left: auto;
+  padding: 6px 12px;
 }
 </style>
