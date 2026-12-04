@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { PhArrowSquareOut } from '@phosphor-icons/vue';
-import { GAME_NAMES, askToSignIn, currentGamePath, goTo, sotAddonStatus, store, supports } from '../store';
+import {
+  GAME_NAMES,
+  askToSignIn,
+  currentGamePath,
+  goTo,
+  refreshMyLoot,
+  sotAddonStatus,
+  store,
+  supports,
+} from '../store';
 import { openCharacterPage } from '../api';
 import type { SyncedCharacter } from '../types';
 import MyLoot from '../components/MyLoot.vue';
+import FetchedAgo from '../components/FetchedAgo.vue';
 
 // Same filenames the guild website uses for portraits (gender-race-class.webp,
 // snake_case, e.g. "male-night_elf-death_knight.webp") — copied locally so
@@ -223,7 +233,15 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
     </section>
 
     <section v-if="supports('myLoot')" class="loot">
-      <h2>My Loot</h2>
+      <div class="loot-heading">
+        <h2>My Loot</h2>
+        <FetchedAgo
+          v-if="store.settings.discordSignedIn"
+          :at="store.myLootFetchedAt"
+          :loading="store.myLootLoading"
+          @refresh="refreshMyLoot"
+        />
+      </div>
       <MyLoot />
     </section>
   </div>
@@ -380,12 +398,20 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
   color: var(--danger);
 }
 
+.loot-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
 .loot h2 {
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-dim);
-  margin: 0 0 12px;
+  margin: 0;
 }
 
 .empty {

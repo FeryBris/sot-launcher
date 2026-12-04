@@ -14,6 +14,7 @@ import {
 } from '../store'
 import AddonRow from '../components/AddonRow.vue'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
+import FetchedAgo from '../components/FetchedAgo.vue'
 
 // SoT Companion installs and updates only the guild's own SoT addons (the
 // website's list, filtered to SoT* by fetch_manifest). Everything else is the
@@ -87,7 +88,13 @@ async function onDeleteForever(name: string) {
           {{ addons.length }} SoT addon(s)
           <template v-if="!currentGamePath()"> · choose the {{ gameName }} folder in Settings first</template>
         </span>
-        <button class="btn" :disabled="store.loadingManifest" @click="refreshManifest">Check again</button>
+        <!-- Same "Updated … · Refresh" as My Loot; was a "Check again" button. -->
+        <FetchedAgo
+          class="fetched"
+          :at="store.manifestFetchedAt"
+          :loading="store.loadingManifest"
+          @refresh="refreshManifest"
+        />
         <button v-if="pending > 0" class="btn accent" :disabled="!canInstall" @click="syncNow">
           {{ store.syncing ? 'Installing…' : `Install / update (${pending})` }}
         </button>

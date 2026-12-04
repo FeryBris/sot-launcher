@@ -38,6 +38,9 @@ interface Store {
   addonEnabled: Record<string, boolean>
   loadingManifest: boolean
   manifestError: string
+  /** When the manifest last came back from the site (ms) - "Updated 5 min
+   *  ago" on Addons, and whether refreshStaleSiteData re-fetches it. */
+  manifestFetchedAt: number | null
   syncing: boolean
   syncProgress: SyncProgress | null
   syncError: string
@@ -58,11 +61,13 @@ interface Store {
   guildRosterSyncing: boolean
   guildRosterSyncError: string
   guildRosterLastSyncedAt: number | null
-  /** The signed-in user's own characters' loot, grouped by raid — fetched
-   *  once (not polled; raid loot only ever changes after a raid night). */
+  /** The signed-in user's own characters' loot, grouped by raid. Not
+   *  polled: re-fetched when Home is opened or the window comes back, once
+   *  it's older than SITE_DATA_STALE_MS (refreshStaleSiteData). */
   myLoot: MyLootResponse | null
   myLootLoading: boolean
   myLootError: string
+  myLootFetchedAt: number | null
   /** WTF/Account/* subfolders found locally. */
   wtfAccounts: string[]
   /** Set when the last refreshWtfAccounts() call failed - wtfAccounts is
@@ -108,6 +113,7 @@ export const store = reactive<Store>({
   addonEnabled: {},
   loadingManifest: false,
   manifestError: '',
+  manifestFetchedAt: null,
   syncing: false,
   syncProgress: null,
   syncError: '',
@@ -125,6 +131,7 @@ export const store = reactive<Store>({
   myLoot: null,
   myLootLoading: false,
   myLootError: '',
+  myLootFetchedAt: null,
   wtfAccounts: [],
   wtfAccountsError: '',
   wtfAccountRows: [],
@@ -409,18 +416,20 @@ async function autoSyncAllWtfAccounts(direction: 'push' | 'pull') {
   }
 }
 
-/** Fetches the signed-in user's own loot, grouped by raid — not polled,
- *  since raid loot only ever changes after a raid night; the "My Loot"
- *  tab can call this again to manually refresh. */
+/** Fetches the signed-in user's own loot, grouped by raid — not polled
+ *  (raid loot only changes after a raid night): refreshStaleSiteData
+ *  re-fetches it when Home is shown, and My Loot has a Refresh link. */
 export async function refreshMyLoot() {
   if (!supports('myLoot') || !store.settings.discordSignedIn) {
     store.myLoot = null
+    store.myLootFetchedAt = null
     return
   }
   store.myLootLoading = true
   store.myLootError = ''
   try {
     store.myLoot = await api.getMyLoot()
+    store.myLootFetchedAt = Date.now()
   } catch (e) {
     store.myLootError = errorText(e)
   } finally {
@@ -780,11 +789,38 @@ export async function refreshManifest() {
   store.manifestError = ''
   try {
     store.manifest = await api.fetchManifest()
+    store.manifestFetchedAt = Date.now()
     await refreshInstalledState()
   } catch (e) {
     store.manifestError = errorText(e)
   } finally {
     store.loadingManifest = false
+  }
+}
+
+/** How old data from the website may get before it's fetched again on its
+ *  own - often enough to never look stale, rarely enough that switching
+ *  pages back and forth doesn't hammer the site. */
+export const SITE_DATA_STALE_MS = 5 * 60 * 1000
+
+function isStale(fetchedAt: number | null): boolean {
+  return !fetchedAt || Date.now() - fetchedAt > SITE_DATA_STALE_MS
+}
+
+/**
+ * Re-fetches the website data `page` shows, if it's older than
+ * SITE_DATA_STALE_MS. Called when a page is opened and when the window
+ * comes back (from the tray, or focus), so data from the site is never
+ * days old just because the app sat in the tray. Each box still has its
+ * own "Updated 5 min ago · Refresh" for an immediate one.
+ */
+export function refreshStaleSiteData(page: AppPage) {
+  if (!store.loaded) return
+  if (page === 'home' && !store.myLootLoading && isStale(store.myLootFetchedAt)) {
+    void refreshMyLoot()
+  }
+  if (page === 'addons' && !store.loadingManifest && !store.syncing && isStale(store.manifestFetchedAt)) {
+    void refreshManifest()
   }
 }
 

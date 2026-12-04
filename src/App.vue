@@ -20,6 +20,7 @@ import {
   type AppPage,
   playFromTray,
   playNow,
+  refreshStaleSiteData,
   signInWithDiscord,
   store,
   supports,
@@ -106,6 +107,15 @@ watch(
   }
 );
 
+// Website data on the page being opened is fetched again once it's a few
+// minutes old (store.ts, refreshStaleSiteData) - and the same when the
+// window comes back from the tray or gets focus, for the page on screen.
+watch(tab, (page) => refreshStaleSiteData(page));
+
+function onWindowBack() {
+  if (document.visibilityState === 'visible') refreshStaleSiteData(tab.value);
+}
+
 // Each game has its own look (style.css: [data-client=...]).
 watch(
   () => store.settings.activeClient,
@@ -137,10 +147,15 @@ onMounted(async () => {
 
   // checkUpdate itself skips while a download is in flight or waiting to relaunch.
   updateCheckTimer = setInterval(() => void checkUpdate(), UPDATE_CHECK_INTERVAL_MS);
+
+  window.addEventListener('focus', onWindowBack);
+  document.addEventListener('visibilitychange', onWindowBack);
 });
 
 onUnmounted(() => {
   clearInterval(updateCheckTimer);
+  window.removeEventListener('focus', onWindowBack);
+  document.removeEventListener('visibilitychange', onWindowBack);
 });
 </script>
 
