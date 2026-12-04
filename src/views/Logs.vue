@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
 import { formatDateTime } from '../format'
 import { errorText, withSignIn } from '../store'
+import PageHelp from '../components/PageHelp.vue'
 import type { SyncableCombatLogSession } from '../types'
 
 interface SessionRow {
@@ -152,13 +153,26 @@ async function toggleIgnore(row: SessionRow) {
         <button class="refresh-btn" :disabled="loading" @click="load">
           {{ loading ? 'Loading…' : 'Refresh' }}
         </button>
+        <PageHelp title="Logs">
+          <h3>What's here</h3>
+          <p>
+            Each play session from your combat log shows up here once you stop playing for a few
+            minutes. Turn combat logging on in game with <code>/combatlog</code>.
+          </p>
+          <h3>Uploading</h3>
+          <p>
+            Press <strong>Upload log</strong> to put a session on the guild website, where its
+            bosses, pulls and players are worked out. <strong>Ignore</strong> hides a session you
+            don't want uploaded; it moves to the Ignored list and can be brought back.
+          </p>
+          <h3>Missing sessions?</h3>
+          <p>
+            <strong>Reprocess whole log</strong> reads the current combat log again from the start.
+            Use it when a session you know is in the file doesn't show up.
+          </p>
+        </PageHelp>
       </div>
     </div>
-    <p class="intro">
-      Each play session from your combat log (<code>/combatlog</code> in game) shows up here once
-      you stop playing for a few minutes. Press <strong>Upload log</strong> to put a session on the
-      guild website, where its bosses, pulls and players are worked out.
-    </p>
     <p v-if="reprocessError" class="hint error">{{ reprocessError }}</p>
     <p v-else-if="reprocessResult" class="hint">{{ reprocessResult }}</p>
 
@@ -237,10 +251,6 @@ async function toggleIgnore(row: SessionRow) {
 
 <style scoped>
 /* Padding, h1, buttons and hints: page.css. */
-.logs.page {
-  max-width: 720px;
-}
-
 .intro {
   margin: 10px 0 16px;
   font-size: 13px;
@@ -258,10 +268,12 @@ async function toggleIgnore(row: SessionRow) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 16px;
 }
 
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 

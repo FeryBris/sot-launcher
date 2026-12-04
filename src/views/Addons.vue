@@ -15,6 +15,7 @@ import {
 import AddonRow from '../components/AddonRow.vue'
 import LoadingSpinner from '../components/LoadingSpinner.vue'
 import FetchedAgo from '../components/FetchedAgo.vue'
+import PageHelp from '../components/PageHelp.vue'
 
 // SoT Companion installs and updates only the guild's own SoT addons (the
 // website's list, filtered to SoT* by fetch_manifest). Everything else is the
@@ -67,12 +68,39 @@ async function onDeleteForever(name: string) {
 
 <template>
   <div class="addons page">
-    <h1>SoT Addons</h1>
-    <p class="intro">
-      The guild's own addons for {{ gameName }}. They read your characters, the guild roster and
-      raid loot for the website. SoT Companion installs and updates them; manage every other addon
-      with CurseForge.
-    </p>
+    <div class="page-title">
+      <h1>SoT Addons</h1>
+      <PageHelp title="SoT Addons">
+        <h3>What's here</h3>
+        <p>
+          The guild's own addons for {{ gameName }}. They read your characters, the guild roster
+          and raid loot for the website. SoT Companion installs and updates only these; manage
+          every other addon with CurseForge.
+        </p>
+        <h3>Required, Recommended, Optional</h3>
+        <ul>
+          <li><strong>Required</strong> are always installed.</li>
+          <li><strong>Recommended</strong> are on by default; untick one to leave it out.</li>
+          <li><strong>Optional</strong> are off by default; tick one to install it.</li>
+        </ul>
+        <p>
+          An addon you untick isn't deleted: it moves to <code>Interface/.DisabledAddons</code>
+          and comes back when you tick it again.
+        </p>
+        <h3>Updates</h3>
+        <p>
+          The list comes from the guild website and is checked again whenever you open this page
+          (at most every few minutes). When something is new, press
+          <strong>Install / update</strong>, or <strong>Update addons</strong> in the bar at the
+          bottom. Play also installs them first.
+        </p>
+        <h3>Trash</h3>
+        <p>
+          Addons deleted by an earlier version of the app. Restore one, or delete it for good to
+          free the space.
+        </p>
+      </PageHelp>
+    </div>
 
     <div v-if="store.loadingManifest" class="empty">
       <LoadingSpinner label="Loading the guild's addon list…" />
@@ -121,7 +149,6 @@ async function onDeleteForever(name: string) {
 
       <section v-if="recommended.length" class="group">
         <h2>Recommended ({{ recommended.length }})</h2>
-        <p class="hint">On by default. Untick one to leave it out; it moves to Interface/.DisabledAddons.</p>
         <div class="list">
           <AddonRow v-for="a in recommended" :key="a.name" :addon="a" />
         </div>
@@ -129,7 +156,6 @@ async function onDeleteForever(name: string) {
 
       <section v-if="optional.length" class="group">
         <h2>Optional ({{ optional.length }})</h2>
-        <p class="hint">Off by default. Tick one to install it; unticking moves it to Interface/.DisabledAddons.</p>
         <div class="list">
           <AddonRow v-for="a in optional" :key="a.name" :addon="a" />
         </div>
@@ -138,10 +164,6 @@ async function onDeleteForever(name: string) {
 
     <section v-if="trashedAddons.length" class="group">
       <h2>Trash ({{ trashedAddons.length }})</h2>
-      <p class="hint">
-        Addons deleted with an earlier version of the app. Restore one, or delete it forever to free
-        the space.
-      </p>
       <div class="list">
         <div v-for="t in trashedAddons" :key="t.files[0]" class="trash-row">
           <div class="trash-main">

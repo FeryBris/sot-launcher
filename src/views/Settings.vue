@@ -16,6 +16,7 @@ import { isWindows } from '../platform';
 import * as api from '../api';
 import type { LutrisGame } from '../types';
 import { getVersion } from '@tauri-apps/api/app';
+import PageHelp from '../components/PageHelp.vue';
 import { availableUpdate, checkUpdate, installUpdate, updater } from '../updater';
 
 const appVersion = ref('');
@@ -115,14 +116,46 @@ async function onAutoLaunchChange(e: Event) {
 
 <template>
   <div class="settings page">
-    <h1>Settings</h1>
+    <div class="page-title">
+      <h1>Settings</h1>
+      <PageHelp title="Settings">
+        <h3>Game folder</h3>
+        <p>
+          The {{ gameName }} folder that contains <code>Wow.exe</code>; SoT addons install into its
+          <code>Interface/AddOns</code>. Each game has its own folder: switch games at the top of
+          the sidebar.
+        </p>
+        <ul>
+          <li>
+            Forever on Windows: the <code>_forever_</code> folder inside your Battle.net install,
+            usually <code>C:\Program Files (x86)\World of Warcraft\_forever_</code>.
+          </li>
+          <li>WotLK on Windows: usually <code>C:\Program Files (x86)\World of Warcraft</code>.</li>
+          <li>
+            Linux: the folder inside your Wine prefix or Lutris install, e.g.
+            <code>~/Games/world-of-warcraft/drive_c/Program Files (x86)/World of Warcraft</code>.
+          </li>
+        </ul>
+        <h3>Custom launch command (Linux)</h3>
+        <p>
+          Leave it empty to start <code>Wow.exe</code> directly through Wine, or through Steam when
+          the folder is inside a Steam/Proton prefix (<code>steamapps/compatdata/…</code>). With
+          Lutris, <strong>Detect Lutris games</strong> picks yours. Bottles, CrossOver and other
+          Wine prefixes need the command typed in; <code>{game_path}</code> is replaced with the
+          folder above.
+        </p>
+        <h3>Discord account</h3>
+        <p>
+          Links your Discord identity, so your characters, logs and backups go to your account on
+          the guild website.
+        </p>
+        <h3>SoT Companion</h3>
+        <p>Checks for its own updates every 30 minutes while it runs.</p>
+      </PageHelp>
+    </div>
 
     <section class="field">
       <label>{{ gameName }} game folder</label>
-      <p class="hint">
-        Location to your {{ gameName }} game folder — the one containing <code>Wow.exe</code>. Each
-        game has its own folder; switch games at the top of the sidebar.
-      </p>
 
       <div class="platform-tabs">
         <button
@@ -146,18 +179,6 @@ async function onAutoLaunchChange(e: Event) {
           <input class="path" type="text" readonly :value="currentTabGamePath ?? 'Not set'" />
           <button class="btn" @click="browseGameFolder">Browse...</button>
         </div>
-        <p v-if="platformTab === 'windows' && store.settings.activeClient === 'forever'" class="hint">
-          The <code>_forever_</code> folder inside your Battle.net install, usually
-          <code>C:\Program Files (x86)\World of Warcraft\_forever_</code>.
-        </p>
-        <p v-else-if="platformTab === 'windows'" class="hint">
-          Usually <code>C:\Program Files (x86)\World of Warcraft</code>.
-        </p>
-        <p v-else class="hint">
-          The folder inside your Wine prefix/Lutris install, e.g.
-          <code>~/Games/world-of-warcraft/drive_c/Program Files (x86)/World of Warcraft</code>.
-        </p>
-        <p class="hint">Addons install into <code>Interface/AddOns</code> under this folder.</p>
 
         <template v-if="platformTab === 'linux'">
           <div class="panel-divider"></div>
@@ -173,14 +194,6 @@ async function onAutoLaunchChange(e: Event) {
               {{ launchCmdSaved ? 'Saved' : 'Save' }}
             </button>
           </div>
-          <p class="hint">
-            Leave empty to auto-detect and launch <code>Wow.exe</code> directly (via Wine), or
-            through Steam when the game folder is inside a Steam/Proton prefix
-            (<code>steamapps/compatdata/…</code>, e.g. Battle.net added to Steam). If you
-            play through Lutris, click "Detect Lutris games" below to pick yours instead of typing a
-            command by hand. Bottles/CrossOver/custom Wine prefixes still need to be entered
-            manually &mdash; <code>{game_path}</code> is replaced with the folder above.
-          </p>
 
           <div class="row lutris-row">
             <button class="btn" :disabled="lutrisLoading" @click="detectLutrisGames">
@@ -240,10 +253,6 @@ async function onAutoLaunchChange(e: Event) {
         <button class="btn accent" @click="signInWithDiscord">Sign in with Discord</button>
       </div>
       <p v-if="store.discordError" class="hint error">{{ store.discordError }}</p>
-      <p class="hint">
-        Links your Discord identity, so your characters, logs and backups go to your account on
-        the guild website.
-      </p>
     </section>
 
     <section class="field">
@@ -270,7 +279,6 @@ async function onAutoLaunchChange(e: Event) {
       </div>
       <p v-if="updater.checkError" class="hint error">{{ updater.checkError }}</p>
       <p v-if="updater.installError" class="hint error">{{ updater.installError }}</p>
-      <p class="hint">Checks on its own every 30 minutes while SoT Companion runs.</p>
     </section>
   </div>
 </template>

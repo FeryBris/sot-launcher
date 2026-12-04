@@ -11,6 +11,7 @@ import {
   withSignIn,
 } from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
+import PageHelp from '../components/PageHelp.vue';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
 // uploads to the website: one tab per addon, each with its upload state and
@@ -73,11 +74,32 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
 
 <template>
   <div class="sync page">
-    <h1>Sync</h1>
-    <p class="intro">
-      SoT Companion reads the guild addons' saved data from your {{ gameName }} folder and uploads it
-      to the guild website automatically whenever it changes — usually when you log in or out.
-    </p>
+    <div class="page-title">
+      <h1>Sync</h1>
+      <PageHelp title="Sync">
+        <h3>What it does</h3>
+        <p>
+          SoT Companion reads what the SoT addons saved in your {{ gameName }} folder and uploads
+          it to the guild website on its own whenever it changes, usually when you log in or out
+          of a character. You don't need to do anything; <strong>Sync now</strong> uploads
+          straight away.
+        </p>
+        <h3>Characters (SoTCharacterSync)</h3>
+        <p>
+          Every guild character you play on this PC: level, class, rank and gear. The table shows
+          what the addon saved last; the status line shows when it last reached the website.
+        </p>
+        <h3>Guild roster (SoTGuildSync)</h3>
+        <p>
+          Only the guild master's roster is uploaded; the website accepts it from them alone, so
+          most members don't have this tab. Raid roles and talent trees come from members' public
+          notes ("tank", "heal", "prot", "resto", …).
+        </p>
+        <h3>Sync logs</h3>
+        <p>Every upload attempt, including the ones that failed and why.</p>
+        <p>You need to be signed in with Discord; nothing is uploaded before that.</p>
+      </PageHelp>
+    </div>
 
     <section v-if="!store.settings.discordSignedIn" class="field">
       <label>Not signed in</label>
@@ -229,10 +251,6 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
         <dt>Saved by the addon</dt>
         <dd>{{ savedAgo(roster.updatedAt) }}</dd>
       </dl>
-      <p class="hint">
-        Only the guild master's roster is uploaded — the website accepts it from them alone. Raid
-        roles and talent trees come from members' public notes ("tank", "heal", "prot", "resto", …).
-      </p>
     </div>
 
     <section class="field history">
@@ -240,7 +258,6 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       <div class="row">
         <button class="btn" @click="showSyncLogs = true">View Sync Logs</button>
       </div>
-      <p class="hint">Every upload attempt, including the ones that failed and why.</p>
     </section>
 
     <SyncLogsDialog v-if="showSyncLogs" @close="showSyncLogs = false" />
@@ -248,10 +265,6 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
 </template>
 
 <style scoped>
-/* Tables need more room than the default page width. */
-.sync.page {
-  max-width: 860px;
-}
 
 .intro {
   margin: -12px 0 18px;

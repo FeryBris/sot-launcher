@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
 import { errorText, withSignIn } from '../store'
+import PageHelp from '../components/PageHelp.vue'
 import type { SyncableRaid } from '../types'
 
 /** Parsed shape of HeadCount's own exportJSON — only the fields this view
@@ -117,15 +118,26 @@ async function toggleIgnore(row: RaidRow) {
   <div class="raids">
     <div class="header">
       <h1>Raids</h1>
-      <button class="refresh-btn" :disabled="loading" @click="load">
-        {{ loading ? 'Loading…' : 'Refresh' }}
-      </button>
+      <div class="header-actions">
+        <button class="refresh-btn" :disabled="loading" @click="load">
+          {{ loading ? 'Loading…' : 'Refresh' }}
+        </button>
+        <PageHelp title="Raids">
+          <h3>What's here</h3>
+          <p>
+            Raids captured by the SoTRaidLootSync addon from HeadCount, and RCLootCouncil if it was
+            used that night. Only raids that entered an instance and killed a boss are listed.
+          </p>
+          <h3>Uploading</h3>
+          <p>
+            Check each raid and press <strong>Upload raid</strong>. A raid without loot council
+            data still uploads, just without responses and votes. Untick
+            <strong>Main raid</strong> for an extra run that isn't the guild's main one.
+            <strong>Ignore</strong> hides a raid you don't want uploaded.
+          </p>
+        </PageHelp>
+      </div>
     </div>
-    <p class="hint">
-      Captured automatically by the SoTRaidLootSync addon from HeadCount (and RCLootCouncil, if
-      used that night). Review and sync each raid to the website — a raid with no loot council
-      data still syncs fine, just without response/vote info.
-    </p>
 
     <p v-if="loadError" class="empty error">{{ loadError }}</p>
     <p v-else-if="!loading && !hasRows" class="empty">
@@ -188,13 +200,19 @@ async function toggleIgnore(row: RaidRow) {
 <style scoped>
 .raids {
   padding: 24px 28px;
-  max-width: 720px;
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 h1 {

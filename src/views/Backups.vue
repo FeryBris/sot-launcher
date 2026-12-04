@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { PhCloud } from '@phosphor-icons/vue';
 import { saveWtfSyncAutoPull, saveWtfSyncAutoPush, signInWithDiscord, store } from '../store';
 import WtfSyncDialog from '../components/WtfSyncDialog.vue';
+import PageHelp from '../components/PageHelp.vue';
 
 // Moved out of Settings (companion rework step 1). The backup itself is
 // reworked in step 5: versioned backups and no automatic restore
@@ -21,15 +22,27 @@ async function onWtfAutoPushChange(e: Event) {
 
 <template>
   <div class="backups page">
-    <h1>Backups</h1>
+    <div class="page-title">
+      <h1>Backups</h1>
+      <PageHelp title="Backups">
+        <h3>What's backed up</h3>
+        <p>
+          Your account and character settings and every addon's saved data (keybinds, macros, chat
+          and UI layout, ElvUI/WeakAuras/DBM profiles, …), stored with your account on the guild
+          website. A WoW install can have several accounts; each is backed up on its own.
+        </p>
+        <h3>Automatic backup and restore</h3>
+        <p>
+          The two checkboxes apply to every account already set up on this PC. Both still ask
+          first if the other side changed since this PC last synced that account, so nothing is
+          overwritten silently.
+        </p>
+        <p>World of Warcraft must be closed to back up or restore.</p>
+      </PageHelp>
+    </div>
 
     <section class="field">
       <label>Settings Backup</label>
-      <p class="hint">
-        Backs up your account/character settings and every addon's saved data (keybinds, macros,
-        chat and UI layout, ElvUI/WeakAuras/DBM profiles, ...) to the cloud — a WoW install can have
-        several accounts, each backed up independently.
-      </p>
 
       <div v-if="!store.settings.discordSignedIn" class="row">
         <button class="btn accent" @click="signInWithDiscord">Sign in with Discord to use backups</button>
@@ -64,11 +77,6 @@ async function onWtfAutoPushChange(e: Event) {
           />
           Automatically back up my changes after the game closes
         </label>
-        <p class="hint">
-          Applies to every account already set up on this device. Both still ask for confirmation if
-          the other side changed since this device's last sync for that account — nothing is ever
-          overwritten silently. World of Warcraft must be closed to back up or restore.
-        </p>
       </template>
     </section>
 

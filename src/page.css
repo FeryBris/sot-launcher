@@ -3,14 +3,27 @@
    each starting with a <label> heading. Moved here from Settings.vue's own
    scoped styles so every page looks the same. */
 
+/* Full width of the content area - no max-width on any page. */
 .page {
   padding: 24px 28px;
-  max-width: 640px;
 }
 
 .page h1 {
   font-size: 20px;
   margin: 0 0 24px;
+}
+
+/* <div class="page-title"><h1>…</h1> [page buttons] <PageHelp/></div> -
+   the title left, the "?" (How this page works) at the top right. */
+.page .page-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 24px;
+}
+
+.page .page-title h1 {
+  margin: 0 auto 0 0;
 }
 
 .page .field {

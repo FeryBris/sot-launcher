@@ -15,6 +15,7 @@ import { openCharacterPage } from '../api';
 import type { SyncedCharacter } from '../types';
 import MyLoot from '../components/MyLoot.vue';
 import FetchedAgo from '../components/FetchedAgo.vue';
+import PageHelp from '../components/PageHelp.vue';
 
 // Same filenames the guild website uses for portraits (gender-race-class.webp,
 // snake_case, e.g. "male-night_elf-death_knight.webp") — copied locally so
@@ -152,6 +153,20 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
     <section class="character">
       <div class="character-header">
         <h2>My Characters</h2>
+        <PageHelp title="Home">
+          <h3>My Characters</h3>
+          <p>
+            The guild characters you've played on this PC, read from the SoTCharacterSync addon.
+            They're uploaded to the guild website on their own whenever they change; the line
+            under them says when that last happened. Click a character to open it on the website.
+          </p>
+          <h3>My Loot</h3>
+          <p>
+            What your characters got in raids, from the guild website, grouped by raid. It's
+            fetched again whenever you come back to this page (at most every few minutes), or
+            with <strong>Refresh</strong>.
+          </p>
+        </PageHelp>
       </div>
 
       <div v-if="!supports('characterSync')" class="empty">
@@ -250,7 +265,6 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
 <style scoped>
 .home {
   padding: 24px 28px;
-  max-width: 760px;
 }
 
 .character {
