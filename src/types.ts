@@ -464,6 +464,11 @@ export interface SyncedCharacter {
   updatedAt: number
   /** Which WTF/Account/<name> folder this character came from. */
   account: string
+  /** Forever only (SoTCharacterSync 0.4+) - the Rust side passes the whole
+   *  export through, so these arrive when the addon wrote them. */
+  averageItemLevel?: number | null
+  legacy?: { completed?: number; total?: number; trackLevel?: number | null } | null
+  pvp?: { rank?: number | null; rankMax?: number | null } | null
 }
 
 /** Parsed from the SoTCharacterSync addon's SavedVariables — used unchanged

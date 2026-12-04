@@ -4,11 +4,14 @@ import { GAME_NAMES, signInWithDiscord, store, syncCharactersNow, syncRosterNow 
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
-// uploads to the website, with its state. Step 2 of the companion rework
-// turns this into one tab per addon (docs/FOREVER_PLAN.md, Launcher).
+// uploads to the website: one tab per addon, each with its upload state and
+// what the addon has saved (docs/FOREVER_PLAN.md, Launcher, step 2).
 
+type SyncTab = 'characters' | 'roster';
+const tab = ref<SyncTab>('characters');
 const showSyncLogs = ref(false);
 const gameName = computed(() => GAME_NAMES[store.settings.activeClient]);
+const isForever = computed(() => store.settings.activeClient === 'forever');
 
 // Re-render "5 min ago" labels once a minute.
 const now = ref(Date.now());
@@ -16,7 +19,7 @@ let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 60_000)));
 onUnmounted(() => clearInterval(timer));
 
-function ago(ms: number | null): string {
+function ago(ms: number | null | undefined): string {
   if (!ms) return 'not yet';
   const minutes = Math.floor((now.value - ms) / 60_000);
   if (minutes < 1) return 'just now';
@@ -26,7 +29,18 @@ function ago(ms: number | null): string {
   return new Date(ms).toLocaleString();
 }
 
-const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
+/** The addons save Lua time() - seconds, not milliseconds. */
+function savedAgo(seconds: number | null | undefined): string {
+  return seconds ? ago(seconds * 1000) : 'unknown';
+}
+
+const characters = computed(() =>
+  [...store.guildSyncData].sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))
+);
+const showAccounts = computed(() => new Set(store.guildSyncData.map((c) => c.account)).size > 1);
+
+const roster = computed(() => store.guildRoster);
+const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnline).length ?? 0);
 </script>
 
 <template>
@@ -45,16 +59,38 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
       </div>
     </section>
 
-    <section class="field">
-      <label>Characters — SoTCharacterSync</label>
+    <div class="tabs" role="tablist">
+      <button
+        class="tab"
+        :class="{ active: tab === 'characters' }"
+        role="tab"
+        :aria-selected="tab === 'characters'"
+        @click="tab = 'characters'"
+      >
+        Characters
+        <span class="tab-addon">SoTCharacterSync</span>
+      </button>
+      <button
+        class="tab"
+        :class="{ active: tab === 'roster' }"
+        role="tab"
+        :aria-selected="tab === 'roster'"
+        @click="tab = 'roster'"
+      >
+        Guild roster
+        <span class="tab-addon">SoTGuildSync</span>
+      </button>
+    </div>
+
+    <!-- Characters: SoTCharacterSync -->
+    <div v-if="tab === 'characters'" class="tab-panel">
       <div class="status">
         <span v-if="store.guildSyncing" class="state busy">Uploading…</span>
         <span v-else-if="store.guildSyncError" class="state failed">Upload failed</span>
         <span v-else-if="store.guildLastSyncedAt" class="state done">Uploaded</span>
         <span v-else class="state idle">Waiting</span>
         <span class="detail">
-          {{ store.guildSyncData.length }} character(s) found · last upload
-          {{ ago(store.guildLastSyncedAt) }}
+          {{ store.guildSyncData.length }} character(s) · last upload {{ ago(store.guildLastSyncedAt) }}
         </span>
         <button
           v-if="store.settings.discordSignedIn && !store.guildSyncing && (store.guildSyncError || !store.guildLastSyncedAt)"
@@ -65,20 +101,55 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
         </button>
       </div>
       <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
-      <p v-else-if="!store.guildSyncData.length" class="hint">
-        No character data yet — log in to a guild character with SoTCharacterSync enabled.
-      </p>
-    </section>
 
-    <section class="field">
-      <label>Guild roster — SoTGuildSync</label>
+      <p v-if="!characters.length" class="empty">
+        No character data yet — log in to a guild character with SoTCharacterSync enabled. Each
+        character you play on this PC appears here.
+      </p>
+      <table v-else class="table">
+        <thead>
+          <tr>
+            <th>Character</th>
+            <th class="num">Level</th>
+            <th>Class</th>
+            <th>Guild rank</th>
+            <th v-if="isForever" class="num">Item level</th>
+            <th v-if="isForever" class="num">Legacy</th>
+            <th v-if="isForever" class="num">Honor rank</th>
+            <th v-if="showAccounts">Account</th>
+            <th>Saved by the addon</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="c in characters" :key="`${c.account}:${c.name}`">
+            <td class="name">{{ c.name }}</td>
+            <td class="num">{{ c.level }}</td>
+            <td>{{ c.class }}</td>
+            <td>{{ c.guildRank ?? '—' }}</td>
+            <td v-if="isForever" class="num">{{ c.averageItemLevel ?? '—' }}</td>
+            <td v-if="isForever" class="num">
+              {{ c.legacy ? `${c.legacy.completed ?? 0} / ${c.legacy.total ?? 0}` : '—' }}
+            </td>
+            <td v-if="isForever" class="num">
+              {{ c.pvp?.rank != null ? `${c.pvp.rank} / ${c.pvp.rankMax ?? 14}` : '—' }}
+            </td>
+            <td v-if="showAccounts">{{ c.account }}</td>
+            <td class="dim">{{ savedAgo(c.updatedAt) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Guild roster: SoTGuildSync -->
+    <div v-else class="tab-panel">
       <div class="status">
         <span v-if="store.guildRosterSyncing" class="state busy">Uploading…</span>
         <span v-else-if="store.guildRosterSyncError" class="state failed">Upload failed</span>
         <span v-else-if="store.guildRosterLastSyncedAt" class="state done">Uploaded</span>
         <span v-else class="state idle">Waiting</span>
         <span class="detail">
-          {{ rosterMembers }} member(s) found · last upload {{ ago(store.guildRosterLastSyncedAt) }}
+          {{ roster?.members.length ?? 0 }} member(s) · last upload
+          {{ ago(store.guildRosterLastSyncedAt) }}
         </span>
         <button
           v-if="store.settings.discordSignedIn && !store.guildRosterSyncing && (store.guildRosterSyncError || !store.guildRosterLastSyncedAt)"
@@ -90,12 +161,26 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
       </div>
       <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
       <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
-      <p class="hint">
-        Only the guild master's roster is uploaded — the website accepts it from them alone.
-      </p>
-    </section>
 
-    <section class="field">
+      <p v-if="!roster || !roster.members.length" class="empty">
+        No guild roster yet. SoTGuildSync saves the roster only on the guild master's client — log in
+        as the guild master with the addon enabled.
+      </p>
+      <dl v-else class="facts">
+        <dt>Guild</dt>
+        <dd>{{ roster.guildName ?? '—' }}<span v-if="roster.realm" class="dim"> · {{ roster.realm }}</span></dd>
+        <dt>Members</dt>
+        <dd>{{ roster.members.length }} <span class="dim">({{ rosterOnline }} online when saved)</span></dd>
+        <dt>Saved by the addon</dt>
+        <dd>{{ savedAgo(roster.updatedAt) }}</dd>
+      </dl>
+      <p class="hint">
+        Only the guild master's roster is uploaded — the website accepts it from them alone. Raid
+        roles and talent trees come from members' public notes ("tank", "heal", "prot", "resto", …).
+      </p>
+    </div>
+
+    <section class="field history">
       <label>History</label>
       <div class="row">
         <button class="btn" @click="showSyncLogs = true">View Sync Logs</button>
@@ -108,11 +193,60 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
 </template>
 
 <style scoped>
+/* Tables need more room than the default page width. */
+.sync.page {
+  max-width: 860px;
+}
+
 .intro {
-  margin: -12px 0 22px;
+  margin: -12px 0 18px;
   font-size: 13px;
   color: var(--text-dim);
   line-height: 1.5;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: -1px;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.tab-addon {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+
+.tab-panel {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 26px;
 }
 
 .status {
@@ -161,5 +295,63 @@ const rosterMembers = computed(() => store.guildRoster?.members.length ?? 0);
 .sync-btn {
   margin-left: auto;
   padding: 6px 12px;
+}
+
+.empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .name {
+  font-weight: 600;
+}
+
+.dim {
+  color: var(--text-dim);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.facts dt {
+  color: var(--text-dim);
+}
+
+.facts dd {
+  margin: 0;
 }
 </style>
