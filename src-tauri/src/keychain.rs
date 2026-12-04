@@ -10,18 +10,20 @@
 //! panicking or failing the caller in that case.
 
 //!
-//! Each game's site issues its own token (config.rs), so each has its own
-//! entry; WotLK keeps the original one.
+//! A token belongs to the site that issued it, not to a game: with one site
+//! for both games (config.rs) there is one sign-in, the original
+//! "discord_token" entry. Only while the temporary Forever override points
+//! at its own site does Forever use "discord_token_forever".
 
 use crate::types::GameClient;
 
 const SERVICE: &str = "gg.sotlauncher";
 
-/// The active game's entry (config::active_client).
+/// The entry for the site the active game talks to.
 fn entry() -> Option<keyring::Entry> {
     let account = match crate::config::active_client() {
-        GameClient::Wotlk => "discord_token",
-        GameClient::Forever => "discord_token_forever",
+        GameClient::Forever if crate::config::forever_has_own_site() => "discord_token_forever",
+        _ => "discord_token",
     };
     keyring::Entry::new(SERVICE, account).ok()
 }

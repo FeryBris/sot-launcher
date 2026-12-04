@@ -264,7 +264,7 @@ async fn sync_chunk_to_web_inner(
     let resp = http
         .post(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .multipart(form)
         // Overrides AppState.http's own 30s default (see its own doc
@@ -568,7 +568,7 @@ async fn fetch_manifest_inner(app: &AppHandle, state: &State<'_, AppState>) -> R
         .http
         .get(&url)
         .query(&[("client", client.as_str())])
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json");
     let resp = req.send().await.map_err(|e| e.to_string())?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -814,7 +814,7 @@ async fn sync_guild_data_to_web_inner(
         .http
         .post(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .json(&SyncCharactersPayload { characters });
 
@@ -910,7 +910,7 @@ async fn sync_guild_roster_to_web_inner(
         .http
         .post(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .json(&payload);
 
@@ -1111,7 +1111,7 @@ async fn sync_raid_to_web_inner(
         .http
         .post(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .json(&SyncRaidPayload {
             raid_json: &raid.raid_json,
@@ -1158,7 +1158,7 @@ async fn get_my_loot_inner(
         .http
         .get(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json");
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
@@ -1198,6 +1198,7 @@ pub async fn exchange_pair_code(
     let resp = http
         .post(&url)
         .header("Accept", "application/json")
+        .headers(crate::config::api_headers())
         .json(&serde_json::json!({ "code": code }))
         .send()
         .await
@@ -1253,6 +1254,7 @@ pub async fn clear_discord_login(
             .http
             .post(&url)
             .header("Accept", "application/json")
+            .headers(crate::config::api_headers())
             .bearer_auth(token)
             .send()
             .await;

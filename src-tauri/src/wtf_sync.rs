@@ -405,7 +405,7 @@ pub async fn upload_wtf_zip(http: &reqwest::Client, token: &str, account: &str, 
         .post(&url)
         .timeout(WTF_SYNC_TIMEOUT)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .multipart(form)
         .send()
@@ -424,7 +424,7 @@ pub async fn download_wtf_zip(http: &reqwest::Client, token: &str, account: &str
         .query(&[("account", account)])
         .timeout(WTF_SYNC_TIMEOUT)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -443,7 +443,7 @@ pub async fn fetch_wtf_status(http: &reqwest::Client, token: &str, account: &str
         .get(&url)
         .query(&[("account", account)])
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .send()
         .await
@@ -462,7 +462,7 @@ pub async fn fetch_wtf_cloud_accounts(http: &reqwest::Client, token: &str) -> Re
     let resp = http
         .get(&url)
         .bearer_auth(token)
-        .header("X-API-KEY", crate::config::api_key())
+        .headers(crate::config::api_headers())
         .header("Accept", "application/json")
         .send()
         .await

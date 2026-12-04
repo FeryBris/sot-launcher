@@ -840,10 +840,14 @@ mod tests {
 
     #[test]
     fn game_path_for_finds_the_inactive_game_too() {
+        // Both platforms' paths: game_path_for reads the one for the OS the
+        // test runs on (setting only Linux's made this fail on Windows).
         let mut s = wotlk_settings();
+        s.game_path_windows = Some("/games/warmane".to_string());
         s.game_path_linux = Some("/games/warmane".to_string());
         assert!(s.game_path_for(GameClient::Forever).is_none());
         s.switch_client(GameClient::Forever);
+        s.game_path_windows = Some("/games/forever".to_string());
         s.game_path_linux = Some("/games/forever".to_string());
         assert_eq!(s.game_path_for(GameClient::Forever).as_deref(), Some("/games/forever"));
         assert_eq!(s.game_path_for(GameClient::Wotlk).as_deref(), Some("/games/warmane"));
