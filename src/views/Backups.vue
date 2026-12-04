@@ -42,6 +42,11 @@ async function onWtfAutoPushChange(e: Event) {
             Manage Backups
           </button>
         </div>
+        <!-- An automatic backup / restore can fail with the dialog closed:
+             the sidebar's red dot leads here, so the reason is here too. -->
+        <p v-if="store.wtfSyncError" class="hint error">
+          Last backup or restore failed: {{ store.wtfSyncError }}
+        </p>
 
         <label class="checkbox-row">
           <input

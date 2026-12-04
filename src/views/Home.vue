@@ -208,7 +208,8 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
             <span>Uploading…</span>
           </template>
           <template v-else-if="store.guildSyncError">
-            <span class="error">Upload failed: {{ store.guildSyncError }}</span>
+            <!-- The reason and Retry are on the Sync page (one place per error). -->
+            <span class="error">Upload failed.</span>
             <button class="action" @click="goTo('sync')">Open Sync</button>
           </template>
           <template v-else-if="store.guildLastSyncedAt">

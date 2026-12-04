@@ -25,6 +25,7 @@ interface RaidRow {
   synced: boolean
   ignoring: boolean
   ignored: boolean
+  ignoreError: string
 }
 
 const rows = ref<RaidRow[]>([])
@@ -70,10 +71,11 @@ async function load() {
         synced: raid.alreadySynced,
         ignoring: false,
         ignored: raid.isIgnored,
+        ignoreError: '',
       }))
       .filter((row) => isWorthShowing(row.summary))
   } catch (e) {
-    loadError.value = String(e)
+    loadError.value = errorText(e)
   } finally {
     loading.value = false
   }
@@ -98,11 +100,13 @@ async function syncRow(row: RaidRow) {
 
 async function toggleIgnore(row: RaidRow) {
   row.ignoring = true
+  row.ignoreError = ''
   try {
     await api.setRaidIgnored(row.raid.raidId, !row.ignored)
     row.ignored = !row.ignored
   } catch (e) {
-    row.syncError = errorText(e)
+    // Own field, so a failed Ignore doesn't turn Upload raid into "Retry".
+    row.ignoreError = errorText(e)
   } finally {
     row.ignoring = false
   }
@@ -150,6 +154,7 @@ async function toggleIgnore(row: RaidRow) {
             {{ row.raid.lootJson ? 'loot council data included' : 'no loot council data' }}
           </div>
           <p v-if="row.syncError" class="raid-error">{{ row.syncError }}</p>
+          <p v-if="row.ignoreError" class="raid-error">{{ row.ignoreError }}</p>
         </div>
 
         <div class="raid-actions">

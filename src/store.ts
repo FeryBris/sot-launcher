@@ -552,8 +552,11 @@ export async function syncCharactersNow() {
 export async function syncRosterNow() {
   if (store.guildRosterSyncing) return
   await refreshGuildRoster()
+  // No roster on this PC is the normal case for everyone but the guild
+  // master - not an error (it would flag the Sync page with a red dot).
+  // The Sync page says "Waiting for the guild master's upload".
   if (!store.guildRoster || store.guildRoster.members.length === 0) {
-    store.guildRosterSyncError = 'No guild roster found yet — log in as the guild master with SoTGuildSync enabled.'
+    store.guildRosterSyncError = ''
     return
   }
   const updatedAt = store.guildRoster.updatedAt

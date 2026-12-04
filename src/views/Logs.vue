@@ -12,6 +12,9 @@ interface SessionRow {
   synced: boolean
   ignoring: boolean
   ignored: boolean
+  /** Separate from syncError, so a failed Ignore doesn't turn the Upload
+   *  button into "Retry". */
+  ignoreError: string
 }
 
 const rows = ref<SessionRow[]>([])
@@ -19,6 +22,8 @@ const loading = ref(true)
 const loadError = ref('')
 const reprocessing = ref(false)
 const reprocessError = ref('')
+/** What the last "Reprocess whole log" found - shown next to the button. */
+const reprocessResult = ref('')
 
 function toRow(session: SyncableCombatLogSession): SessionRow {
   return {
@@ -28,6 +33,7 @@ function toRow(session: SyncableCombatLogSession): SessionRow {
     synced: session.alreadySynced,
     ignoring: false,
     ignored: session.isIgnored,
+    ignoreError: '',
   }
 }
 
@@ -39,7 +45,7 @@ async function load() {
     // Newest first - matches Raids' convention of most-recent-activity-first.
     rows.value = sessions.map(toRow).sort((a, b) => b.session.endTimeMs - a.session.endTimeMs)
   } catch (e) {
-    loadError.value = String(e)
+    loadError.value = errorText(e)
   } finally {
     loading.value = false
   }
@@ -68,6 +74,8 @@ const ignoredRows = computed(() => rows.value.filter((r) => r.ignored))
 async function reprocess() {
   reprocessing.value = true
   reprocessError.value = ''
+  reprocessResult.value = ''
+  const before = rows.value.length
   try {
     await api.reprocessCombatLog()
     // Reprocessing runs on a background thread and takes a moment for a
@@ -75,8 +83,13 @@ async function reprocess() {
     // isn't just an empty in-progress state.
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await load()
+    const found = rows.value.length - before
+    reprocessResult.value =
+      found > 0
+        ? `Done: ${found} new session(s) found.`
+        : 'Done: no new sessions in the current log. A big log may still be reading - press Refresh in a moment.'
   } catch (e) {
-    reprocessError.value = String(e)
+    reprocessError.value = errorText(e)
   } finally {
     reprocessing.value = false
   }
@@ -111,11 +124,12 @@ async function syncRow(row: SessionRow) {
 
 async function toggleIgnore(row: SessionRow) {
   row.ignoring = true
+  row.ignoreError = ''
   try {
     await api.setCombatSessionIgnored(row.session.sessionId, !row.ignored)
     row.ignored = !row.ignored
   } catch (e) {
-    row.syncError = errorText(e)
+    row.ignoreError = errorText(e)
   } finally {
     row.ignoring = false
   }
@@ -123,7 +137,7 @@ async function toggleIgnore(row: SessionRow) {
 </script>
 
 <template>
-  <div class="logs">
+  <div class="logs page">
     <div class="header">
       <h1>Logs</h1>
       <div class="header-actions">
@@ -140,16 +154,13 @@ async function toggleIgnore(row: SessionRow) {
         </button>
       </div>
     </div>
-    <p class="hint">
-      Captured automatically from WoWCombatLog.txt while you play — requires combat logging
-      enabled in-game (<code>/combatlog</code>, or Interface Options &gt; Advanced Combat Logging).
-      One whole play session becomes one session here, closed once you've actually stopped
-      playing for a few minutes rather than at a fixed time limit, so a pull is never split
-      across two sessions. Nothing is analyzed client-side any more — boss/pull identity,
-      players, and stats are all resolved once a session is uploaded to the website. Uploading
-      is manual: press Upload log on the session you want on the site.
+    <p class="intro">
+      Each play session from your combat log (<code>/combatlog</code> in game) shows up here once
+      you stop playing for a few minutes. Press <strong>Upload log</strong> to put a session on the
+      guild website, where its bosses, pulls and players are worked out.
     </p>
-    <p v-if="reprocessError" class="empty error">{{ reprocessError }}</p>
+    <p v-if="reprocessError" class="hint error">{{ reprocessError }}</p>
+    <p v-else-if="reprocessResult" class="hint">{{ reprocessResult }}</p>
 
     <p v-if="loadError" class="empty error">{{ loadError }}</p>
     <p v-else-if="!loading && !hasRows" class="empty">
@@ -174,6 +185,7 @@ async function toggleIgnore(row: SessionRow) {
               {{ row.session.lineCount.toLocaleString() }} lines
             </div>
             <p v-if="row.syncError" class="log-error">{{ row.syncError }}</p>
+            <p v-if="row.ignoreError" class="log-error">{{ row.ignoreError }}</p>
           </div>
 
           <div class="log-actions">
@@ -208,6 +220,7 @@ async function toggleIgnore(row: SessionRow) {
                 {{ formatDuration((row.session.endTimeMs - row.session.startTimeMs) / 1000) }} ·
                 {{ row.session.lineCount.toLocaleString() }} lines
               </div>
+              <p v-if="row.ignoreError" class="log-error">{{ row.ignoreError }}</p>
             </div>
 
             <div class="log-actions">
@@ -223,9 +236,22 @@ async function toggleIgnore(row: SessionRow) {
 </template>
 
 <style scoped>
-.logs {
-  padding: 24px 28px;
+/* Padding, h1, buttons and hints: page.css. */
+.logs.page {
   max-width: 720px;
+}
+
+.intro {
+  margin: 10px 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.intro code {
+  background: var(--bg-panel);
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .header {

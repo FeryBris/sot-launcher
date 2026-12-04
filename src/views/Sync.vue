@@ -17,7 +17,26 @@ import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 // what the addon has saved (docs/FOREVER_PLAN.md, Launcher, step 2).
 
 type SyncTab = 'characters' | 'roster';
-const tab = ref<SyncTab>('characters');
+
+// A tab only for an addon this PC actually has (installed, or data it has
+// already saved): SoTGuildSync is the guild master's, so most members never
+// see the roster tab.
+const hasCharacterAddon = computed(
+  () => sotAddonStatus('SoTCharacterSync') === 'installed' || store.guildSyncData.length > 0
+);
+const hasRosterAddon = computed(
+  () => sotAddonStatus('SoTGuildSync') === 'installed' || (store.guildRoster?.members.length ?? 0) > 0
+);
+const visibleTabs = computed<SyncTab[]>(() => [
+  ...(hasCharacterAddon.value ? (['characters'] as const) : []),
+  ...(hasRosterAddon.value ? (['roster'] as const) : []),
+]);
+
+const selectedTab = ref<SyncTab>('characters');
+// The selected tab, or the first one there is when it went away.
+const tab = computed<SyncTab | null>(() =>
+  visibleTabs.value.includes(selectedTab.value) ? selectedTab.value : (visibleTabs.value[0] ?? null)
+);
 const showSyncLogs = ref(false);
 const gameName = computed(() => GAME_NAMES[store.settings.activeClient]);
 const isForever = computed(() => store.settings.activeClient === 'forever');
@@ -73,23 +92,34 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       </div>
     </section>
 
-    <div class="tabs" role="tablist">
+    <!-- Neither sync addon on this PC: nothing to show but the way to get them. -->
+    <div v-if="!tab" class="empty">
+      <p>
+        No SoT sync addon is installed in your {{ gameName }} folder yet. SoTCharacterSync uploads
+        your characters; the guild master also uses SoTGuildSync for the roster.
+      </p>
+      <button class="btn accent" @click="goTo('addons')">Install SoT addons</button>
+    </div>
+
+    <div v-else class="tabs" role="tablist">
       <button
+        v-if="hasCharacterAddon"
         class="tab"
         :class="{ active: tab === 'characters' }"
         role="tab"
         :aria-selected="tab === 'characters'"
-        @click="tab = 'characters'"
+        @click="selectedTab = 'characters'"
       >
         Characters
         <span class="tab-addon">SoTCharacterSync</span>
       </button>
       <button
+        v-if="hasRosterAddon"
         class="tab"
         :class="{ active: tab === 'roster' }"
         role="tab"
         :aria-selected="tab === 'roster'"
-        @click="tab = 'roster'"
+        @click="selectedTab = 'roster'"
       >
         Guild roster
         <span class="tab-addon">SoTGuildSync</span>
@@ -116,11 +146,7 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       </div>
       <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
 
-      <div v-if="!characters.length && sotAddonStatus('SoTCharacterSync') === 'missing'" class="empty">
-        <p>SoTCharacterSync isn't installed in your {{ gameName }} folder yet.</p>
-        <button class="btn accent" @click="goTo('addons')">Install SoT addons</button>
-      </div>
-      <p v-else-if="!characters.length" class="empty">
+      <p v-if="!characters.length" class="empty">
         No character data yet — log in to a guild character with SoTCharacterSync enabled. Each
         character you play on this PC appears here.
       </p>
@@ -159,14 +185,19 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
     </div>
 
     <!-- Guild roster: SoTGuildSync -->
-    <div v-else class="tab-panel">
+    <div v-else-if="tab === 'roster'" class="tab-panel">
       <div class="status">
         <span v-if="store.guildRosterSyncing" class="state busy">Uploading…</span>
         <span v-else-if="store.guildRosterSyncError" class="state failed">Upload failed</span>
         <span v-else-if="store.guildRosterLastSyncedAt" class="state done">Uploaded</span>
         <span v-else class="state idle">Waiting</span>
-        <span class="detail">
-          {{ roster?.members.length ?? 0 }} member(s) · last upload
+        <!-- No roster on this PC: only the guild master's client saves one,
+             so for everyone else there's nothing to do here. -->
+        <span v-if="!roster || !roster.members.length" class="detail">
+          Waiting for the guild master's upload
+        </span>
+        <span v-else class="detail">
+          {{ roster.members.length }} member(s) · last upload
           {{ ago(store.guildRosterLastSyncedAt) }}
         </span>
         <button
@@ -174,17 +205,19 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
           class="btn sync-btn"
           @click="withSignIn('Sign in with Discord to upload the guild roster.', syncRosterNow)"
         >
-          {{ store.guildRosterSyncError ? 'Retry' : 'Sync now' }}
+          {{
+            !roster || !roster.members.length
+              ? 'Check again'
+              : store.guildRosterSyncError
+                ? 'Retry'
+                : 'Sync now'
+          }}
         </button>
       </div>
       <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
       <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
 
-      <div v-if="(!roster || !roster.members.length) && sotAddonStatus('SoTGuildSync') === 'missing'" class="empty">
-        <p>SoTGuildSync isn't installed in your {{ gameName }} folder yet. Only the guild master needs it.</p>
-        <button class="btn accent" @click="goTo('addons')">Install SoT addons</button>
-      </div>
-      <p v-else-if="!roster || !roster.members.length" class="empty">
+      <p v-if="!roster || !roster.members.length" class="empty">
         No guild roster yet. SoTGuildSync saves the roster only on the guild master's client — log in
         as the guild master with the addon enabled.
       </p>
