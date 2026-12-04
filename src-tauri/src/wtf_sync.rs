@@ -411,9 +411,7 @@ pub async fn upload_wtf_zip(http: &reqwest::Client, token: &str, account: &str, 
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while uploading WTF data", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "uploading WTF data").await?;
     resp.json().await.map_err(|e| e.to_string())
 }
 
@@ -425,15 +423,16 @@ pub async fn download_wtf_zip(http: &reqwest::Client, token: &str, account: &str
         .timeout(WTF_SYNC_TIMEOUT)
         .bearer_auth(token)
         .headers(crate::config::api_headers())
+        // Only so an error comes back as JSON (e.g. Sanctum's 401), not a
+        // login redirect - a success is still the zip.
+        .header("Accept", "application/json")
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Err("no synced WTF data yet — push from a device with your settings on it first".to_string());
     }
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while downloading WTF data", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "downloading WTF data").await?;
     resp.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
 }
 
@@ -448,9 +447,7 @@ pub async fn fetch_wtf_status(http: &reqwest::Client, token: &str, account: &str
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while checking WTF sync status", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "checking WTF sync status").await?;
     resp.json().await.map_err(|e| e.to_string())
 }
 
@@ -467,9 +464,7 @@ pub async fn fetch_wtf_cloud_accounts(http: &reqwest::Client, token: &str) -> Re
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while listing cloud WTF accounts", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "listing cloud WTF accounts").await?;
     resp.json().await.map_err(|e| e.to_string())
 }
 

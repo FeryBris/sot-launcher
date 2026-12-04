@@ -279,12 +279,7 @@ async fn sync_chunk_to_web_inner(
         .await
         .map_err(|e| e.to_string())?;
 
-    if !resp.status().is_success() {
-        return Err(format!(
-            "HTTP {} while syncing combat session",
-            resp.status()
-        ));
-    }
+    crate::api_error::ensure_ok(resp, "syncing combat session").await?;
     Ok(())
 }
 
@@ -571,15 +566,7 @@ async fn fetch_manifest_inner(app: &AppHandle, state: &State<'_, AppState>) -> R
         .headers(crate::config::api_headers())
         .header("Accept", "application/json");
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(
-            "Unauthorized: the launcher's guild API key is invalid — contact an officer"
-                .to_string(),
-        );
-    }
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while fetching manifest", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "fetching the addon list").await?;
     let body = resp.text().await.map_err(|e| e.to_string())?;
     let mut manifest = serde_json::from_str::<Manifest>(&body).map_err(|e| {
         let snippet: String = body.chars().take(300).collect();
@@ -822,13 +809,9 @@ async fn sync_guild_data_to_web_inner(
         .json(&SyncCharactersPayload { characters });
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "HTTP {} while syncing character data",
-            resp.status()
-        ));
-    }
-    Ok(())
+    let resp = crate::api_error::ensure_ok(resp, "syncing character data").await?;
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
+    crate::api_error::check_partial(&body, "character upload")
 }
 
 /// Reads the SoTGuildSync addon's current full-guild-roster snapshot, if
@@ -918,10 +901,9 @@ async fn sync_guild_roster_to_web_inner(
         .json(&payload);
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while syncing guild roster", resp.status()));
-    }
-    Ok(())
+    let resp = crate::api_error::ensure_ok(resp, "syncing guild roster").await?;
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
+    crate::api_error::check_partial(&body, "guild roster")
 }
 
 /// Reads the active game's recorded sync history (newest first) for
@@ -1123,9 +1105,7 @@ async fn sync_raid_to_web_inner(
         });
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while syncing raid", resp.status()));
-    }
+    crate::api_error::ensure_ok(resp, "syncing raid").await?;
     Ok(())
 }
 
@@ -1165,9 +1145,7 @@ async fn get_my_loot_inner(
         .header("Accept", "application/json");
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while fetching loot", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "fetching loot").await?;
     resp.json().await.map_err(|e| e.to_string())
 }
 
@@ -1207,9 +1185,7 @@ pub async fn exchange_pair_code(
         .await
         .map_err(|e| e.to_string())?;
 
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} while pairing", resp.status()));
-    }
+    let resp = crate::api_error::ensure_ok(resp, "pairing").await?;
 
     let body: PairResponse = resp.json().await.map_err(|e| e.to_string())?;
 

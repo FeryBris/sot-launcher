@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
 import { formatDateTime } from '../format'
+import { errorText, withSignIn } from '../store'
 import type { SyncableCombatLogSession } from '../types'
 
 interface SessionRow {
@@ -102,7 +103,7 @@ async function syncRow(row: SessionRow) {
     await api.syncCombatSessionToWeb(row.session.sessionId)
     row.synced = true
   } catch (e) {
-    row.syncError = String(e)
+    row.syncError = errorText(e)
   } finally {
     row.syncing = false
   }
@@ -114,7 +115,7 @@ async function toggleIgnore(row: SessionRow) {
     await api.setCombatSessionIgnored(row.session.sessionId, !row.ignored)
     row.ignored = !row.ignored
   } catch (e) {
-    row.syncError = String(e)
+    row.syncError = errorText(e)
   } finally {
     row.ignoring = false
   }
@@ -145,8 +146,8 @@ async function toggleIgnore(row: SessionRow) {
       One whole play session becomes one session here, closed once you've actually stopped
       playing for a few minutes rather than at a fixed time limit, so a pull is never split
       across two sessions. Nothing is analyzed client-side any more — boss/pull identity,
-      players, and stats are all resolved once a session is synced to the website. Sync is
-      manual, same as Raids.
+      players, and stats are all resolved once a session is uploaded to the website. Uploading
+      is manual: press Upload log on the session you want on the site.
     </p>
     <p v-if="reprocessError" class="empty error">{{ reprocessError }}</p>
 
@@ -176,8 +177,12 @@ async function toggleIgnore(row: SessionRow) {
           </div>
 
           <div class="log-actions">
-            <button class="sync-btn" :disabled="row.synced || row.syncing" @click="syncRow(row)">
-              {{ row.synced ? 'Synced' : row.syncing ? 'Syncing…' : 'Sync' }}
+            <button
+              class="sync-btn"
+              :disabled="row.synced || row.syncing"
+              @click="withSignIn('Sign in with Discord to upload logs.', () => syncRow(row))"
+            >
+              {{ row.synced ? 'Uploaded' : row.syncing ? 'Uploading…' : row.syncError ? 'Retry' : 'Upload log' }}
             </button>
             <button class="ignore-btn" :disabled="row.ignoring" @click="toggleIgnore(row)">
               {{ row.ignoring ? 'Working…' : 'Ignore' }}

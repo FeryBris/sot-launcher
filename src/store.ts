@@ -154,6 +154,47 @@ export function answerConfirm(value: boolean) {
   pendingConfirmResolve = null
 }
 
+/** The "Sign in with Discord" modal, rendered by <SignInDialog> at the app
+ *  root. Opened by an action that needs a sign-in, and when the site says the
+ *  stored sign-in no longer works (docs/FOREVER_PLAN.md, Launcher, step 4). */
+export const signInPrompt = reactive({ open: false, reason: '' })
+
+export function askToSignIn(reason: string) {
+  signInPrompt.reason = reason
+  signInPrompt.open = true
+}
+
+export function closeSignInPrompt() {
+  signInPrompt.open = false
+}
+
+/** An action that needs Discord: runs it when signed in, otherwise asks to
+ *  sign in first (with `reason` saying what for) instead of doing nothing. */
+export function withSignIn(reason: string, action: () => unknown) {
+  if (store.settings.discordSignedIn) {
+    action()
+  } else {
+    askToSignIn(reason)
+  }
+}
+
+/** Matches api_error::SIGNED_OUT_PREFIX in the Rust side. */
+const SIGNED_OUT_PREFIX = 'signed-out: '
+
+/** A command's error as text for the UI. When the site refused the stored
+ *  Discord sign-in (Rust already forgot the token), the app is marked signed
+ *  out and the sign-in modal opens - once, not for every failed request. */
+export function errorText(e: unknown): string {
+  const text = String(e)
+  if (!text.startsWith(SIGNED_OUT_PREFIX)) return text
+  const message = text.slice(SIGNED_OUT_PREFIX.length)
+  if (store.settings.discordSignedIn) {
+    store.settings.discordSignedIn = false
+    askToSignIn(message.charAt(0).toUpperCase() + message.slice(1) + '.')
+  }
+  return message
+}
+
 let progressUnlisten: (() => void) | null = null
 let discordPairedUnlisten: (() => void) | null = null
 let discordPairErrorUnlisten: (() => void) | null = null
@@ -363,7 +404,7 @@ export async function refreshMyLoot() {
   try {
     store.myLoot = await api.getMyLoot()
   } catch (e) {
-    store.myLootError = String(e)
+    store.myLootError = errorText(e)
   } finally {
     store.myLootLoading = false
   }
@@ -394,7 +435,7 @@ async function syncGuildDataToWeb() {
   try {
     await api.syncGuildDataToWeb()
   } catch (e) {
-    store.guildSyncError = String(e)
+    store.guildSyncError = errorText(e)
   } finally {
     store.guildSyncing = false
   }
@@ -470,7 +511,7 @@ async function syncGuildRosterToWeb() {
   try {
     await api.syncGuildRosterToWeb()
   } catch (e) {
-    store.guildRosterSyncError = String(e)
+    store.guildRosterSyncError = errorText(e)
   } finally {
     store.guildRosterSyncing = false
   }
@@ -536,7 +577,7 @@ export async function refreshWtfAccounts() {
     store.wtfAccounts = await api.getWtfAccounts()
     store.wtfAccountsError = ''
   } catch (e) {
-    store.wtfAccountsError = String(e)
+    store.wtfAccountsError = errorText(e)
   }
 }
 
@@ -573,7 +614,7 @@ export async function refreshWtfAccountRows() {
       }),
     )
   } catch (e) {
-    store.wtfSyncError = String(e)
+    store.wtfSyncError = errorText(e)
   } finally {
     store.wtfAccountRowsLoading = false
   }
@@ -607,7 +648,7 @@ export async function wtfPushNow(account: string, force = false) {
     store.settings = await api.wtfPush(account, force)
     await refreshWtfAccountRows()
   } catch (e) {
-    store.wtfSyncError = String(e)
+    store.wtfSyncError = errorText(e)
     throw e
   } finally {
     store.wtfSyncingAccount = null
@@ -627,7 +668,7 @@ export async function wtfPullNow(account: string, force = false) {
     store.settings = await api.wtfPull(account, force)
     await refreshWtfAccountRows()
   } catch (e) {
-    store.wtfSyncError = String(e)
+    store.wtfSyncError = errorText(e)
     throw e
   } finally {
     store.wtfSyncingAccount = null
@@ -720,7 +761,7 @@ export async function refreshManifest() {
     store.manifest = await api.fetchManifest()
     await refreshInstalledState()
   } catch (e) {
-    store.manifestError = String(e)
+    store.manifestError = errorText(e)
   } finally {
     store.loadingManifest = false
   }
@@ -740,7 +781,7 @@ export async function refreshInstalledState() {
     // Keep whatever was last successfully read rather than flashing the
     // whole addon list to "not installed" on a transient failure - the
     // error is still surfaced via installedError so it's not silent.
-    store.installedError = String(e)
+    store.installedError = errorText(e)
   }
 }
 
@@ -841,7 +882,7 @@ export async function setAddonDisabledNow(name: string, disabled: boolean) {
   try {
     store.installed = await api.setAddonDisabled(store.manifest, name, disabled)
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
   }
 }
 
@@ -851,7 +892,7 @@ export async function deleteAddonNow(name: string) {
   try {
     store.installed = await api.deleteAddon(store.manifest, name)
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
   }
 }
 
@@ -861,7 +902,7 @@ export async function deleteAddonForeverNow(name: string) {
   try {
     store.installed = await api.deleteAddonForever(store.manifest, name)
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
   }
 }
 
@@ -874,7 +915,7 @@ export async function restoreAddonNow(name: string, force = false) {
   try {
     store.installed = await api.restoreAddon(store.manifest, name, force)
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
     throw e
   }
 }
@@ -896,7 +937,7 @@ export async function syncNow() {
     }
     await refreshInstalledState()
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
   } finally {
     store.syncing = false
     store.syncProgress = null
@@ -961,7 +1002,7 @@ export async function playNow() {
   try {
     await api.launchGame()
   } catch (e) {
-    store.syncError = String(e)
+    store.syncError = errorText(e)
   }
 }
 

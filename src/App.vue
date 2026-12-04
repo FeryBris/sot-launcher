@@ -12,6 +12,7 @@ import SyncView from './views/Sync.vue';
 import BackupsView from './views/Backups.vue';
 import PlayBar from './components/PlayBar.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import SignInDialog from './components/SignInDialog.vue';
 import GamePicker from './components/GamePicker.vue';
 import logo from './assets/logo.png';
 import {
@@ -340,6 +341,7 @@ onUnmounted(() => {
   <PlayBar />
   <GamePicker v-if="store.loaded && !store.settings.clientChosen" />
   <ConfirmDialog />
+  <SignInDialog />
 </template>
 
 <style scoped>

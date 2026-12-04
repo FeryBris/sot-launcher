@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
+import { errorText, withSignIn } from '../store'
 import type { SyncableRaid } from '../types'
 
 /** Parsed shape of HeadCount's own exportJSON — only the fields this view
@@ -89,7 +90,7 @@ async function syncRow(row: RaidRow) {
     await api.syncRaidToWeb(row.raid.raidId, row.isMain)
     row.synced = true
   } catch (e) {
-    row.syncError = String(e)
+    row.syncError = errorText(e)
   } finally {
     row.syncing = false
   }
@@ -101,7 +102,7 @@ async function toggleIgnore(row: RaidRow) {
     await api.setRaidIgnored(row.raid.raidId, !row.ignored)
     row.ignored = !row.ignored
   } catch (e) {
-    row.syncError = String(e)
+    row.syncError = errorText(e)
   } finally {
     row.ignoring = false
   }
@@ -160,9 +161,9 @@ async function toggleIgnore(row: RaidRow) {
             <button
               class="sync-btn"
               :disabled="row.synced || row.syncing"
-              @click="syncRow(row)"
+              @click="withSignIn('Sign in with Discord to upload raids.', () => syncRow(row))"
             >
-              {{ row.synced ? 'Synced' : row.syncing ? 'Syncing…' : 'Sync Raid' }}
+              {{ row.synced ? 'Uploaded' : row.syncing ? 'Uploading…' : row.syncError ? 'Retry' : 'Upload raid' }}
             </button>
           </template>
           <button

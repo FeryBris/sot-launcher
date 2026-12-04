@@ -1,6 +1,7 @@
 mod combat_log_chunker;
 mod combat_log_parser;
 mod combat_log_watcher;
+mod api_error;
 mod commands;
 mod config;
 mod debug_log;

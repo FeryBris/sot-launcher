@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { GAME_NAMES, signInWithDiscord, store, syncCharactersNow, syncRosterNow } from '../store';
+import { GAME_NAMES, signInWithDiscord, store, syncCharactersNow, syncRosterNow, withSignIn } from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
@@ -93,10 +93,9 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
           {{ store.guildSyncData.length }} character(s) · last upload {{ ago(store.guildLastSyncedAt) }}
         </span>
         <button
-          v-if="store.settings.discordSignedIn"
           :disabled="store.guildSyncing"
           class="btn sync-btn"
-          @click="syncCharactersNow"
+          @click="withSignIn('Sign in with Discord to upload your characters.', syncCharactersNow)"
         >
           {{ store.guildSyncError ? 'Retry' : 'Sync now' }}
         </button>
@@ -153,10 +152,9 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
           {{ ago(store.guildRosterLastSyncedAt) }}
         </span>
         <button
-          v-if="store.settings.discordSignedIn"
           :disabled="store.guildRosterSyncing"
           class="btn sync-btn"
-          @click="syncRosterNow"
+          @click="withSignIn('Sign in with Discord to upload the guild roster.', syncRosterNow)"
         >
           {{ store.guildRosterSyncError ? 'Retry' : 'Sync now' }}
         </button>
