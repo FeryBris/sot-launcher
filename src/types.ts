@@ -469,6 +469,9 @@ export interface SyncedCharacter {
   averageItemLevel?: number | null
   legacy?: { completed?: number; total?: number; trackLevel?: number | null } | null
   pvp?: { rank?: number | null; rankMax?: number | null } | null
+  /** SoTCharacterSync 0.6+: every completed quest ID (`completedAt` only for
+   *  quests handed in from 0.5.0 on; an empty one arrives as `[]`). */
+  quests?: { completed?: number[]; completedAt?: Record<string, number> | [] } | null
 }
 
 /** Parsed from the SoTCharacterSync addon's SavedVariables — used unchanged

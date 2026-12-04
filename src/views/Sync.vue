@@ -182,6 +182,7 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
             <th v-if="isForever" class="num">Item level</th>
             <th v-if="isForever" class="num">Legacy</th>
             <th v-if="isForever" class="num">Honor rank</th>
+            <th v-if="isForever" class="num" title="Completed quests">Quests</th>
             <th v-if="showAccounts">Account</th>
             <th>Saved by the addon</th>
           </tr>
@@ -199,6 +200,7 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
             <td v-if="isForever" class="num">
               {{ c.pvp?.rank != null ? `${c.pvp.rank} / ${c.pvp.rankMax ?? 14}` : '—' }}
             </td>
+            <td v-if="isForever" class="num">{{ c.quests?.completed?.length ?? '—' }}</td>
             <td v-if="showAccounts">{{ c.account }}</td>
             <td class="dim">{{ savedAgo(c.updatedAt) }}</td>
           </tr>

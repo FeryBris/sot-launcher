@@ -731,6 +731,10 @@ fn read_characters(client: GameClient, game_path: &Path) -> Result<Vec<serde_jso
 #[derive(serde::Serialize)]
 struct SyncCharactersPayload {
     characters: Vec<serde_json::Value>,
+    /// Forever: each WoW account's quest list (names, levels) for the quest
+    /// IDs in the characters' `quests` (guild_sync::read_quest_catalogs).
+    #[serde(rename = "questCatalogs", skip_serializing_if = "Vec::is_empty")]
+    quest_catalogs: Vec<serde_json::Value>,
 }
 
 /// Reads the same snapshot `get_guild_sync_data` does and POSTs every
@@ -796,6 +800,11 @@ async fn sync_guild_data_to_web_inner(
         }
     }
 
+    let quest_catalogs = match s.active_client {
+        GameClient::Forever => crate::guild_sync::read_quest_catalogs(Path::new(&game_path)),
+        GameClient::Wotlk => Vec::new(),
+    };
+
     let url = format!(
         "{}/characters/sync",
         crate::config::api_base_url()
@@ -806,7 +815,7 @@ async fn sync_guild_data_to_web_inner(
         .bearer_auth(token)
         .headers(crate::config::api_headers())
         .header("Accept", "application/json")
-        .json(&SyncCharactersPayload { characters });
+        .json(&SyncCharactersPayload { characters, quest_catalogs });
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
     let resp = crate::api_error::ensure_ok(resp, "syncing character data").await?;

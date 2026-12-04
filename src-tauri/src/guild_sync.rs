@@ -188,6 +188,24 @@ pub fn read_forever_characters(game_path: &Path) -> Vec<serde_json::Value> {
     characters
 }
 
+/// Each WoW account's quest list from SoTCharacterSync 0.6.0+
+/// (`questCatalogJson`: `{build, quests: {"<id>": "name|level|tag|category"}}`,
+/// written at logout), parsed. Shared by every character on that account, so
+/// it travels next to the characters, not inside them. Accounts without one
+/// (older addon, never logged out since) or with an unreadable one are left
+/// out - the characters still upload.
+pub fn read_quest_catalogs(game_path: &Path) -> Vec<serde_json::Value> {
+    all_saved_variables_files(game_path, "SoTCharacterSync.lua")
+        .into_iter()
+        .filter_map(|(_, path)| {
+            let raw = fs::read_to_string(&path).ok()?;
+            let json = extract_json_string(&raw, "questCatalogJson")?;
+            let value: serde_json::Value = serde_json::from_str(&json).ok()?;
+            value.get("quests")?.is_object().then_some(value)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod forever_tests {
     use super::*;
@@ -205,6 +223,29 @@ mod forever_tests {
         )
         .unwrap();
         game
+    }
+
+    #[test]
+    fn quest_catalogs_are_read_per_account_and_bad_ones_skipped() {
+        let game = std::env::temp_dir().join(format!("sotgl-test-questcatalog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        let write = |account: &str, body: &str| {
+            let dir = game.join("WTF/Account").join(account).join("SavedVariables");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("SoTCharacterSync.lua"), body).unwrap();
+        };
+        let catalog = r#"{"build":"1.60.1.71139","quests":{"640":"The Broken Sigil|30|Elite|The Barrens"}}"#;
+        let escaped = catalog.replace('\\', "\\\\").replace('"', "\\\"");
+        write("ONE", &format!("SoTCharacterSyncDB = {{\n[\"questCatalogJson\"] = \"{escaped}\",\n}}\n"));
+        write("TWO", "SoTCharacterSyncDB = {\n[\"questCatalogJson\"] = \"not json\",\n}\n");
+        write("THREE", "SoTCharacterSyncDB = {\n}\n");
+
+        let catalogs = read_quest_catalogs(&game);
+        assert_eq!(catalogs.len(), 1);
+        assert_eq!(catalogs[0]["quests"]["640"], "The Broken Sigil|30|Elite|The Barrens");
+        assert_eq!(catalogs[0]["build"], "1.60.1.71139");
+
+        let _ = std::fs::remove_dir_all(&game);
     }
 
     #[test]

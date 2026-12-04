@@ -209,6 +209,9 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
             <div class="card-footer">
               <span class="card-name">{{ character.name }}</span>
               <span v-if="character.guildRank" class="card-rank">{{ character.guildRank }}</span>
+              <span v-if="character.quests?.completed?.length" class="card-quests">
+                {{ character.quests.completed.length }} quests done
+              </span>
               <span v-if="showAccounts" class="card-account">{{ character.account }}</span>
             </div>
 
@@ -372,6 +375,12 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.card-quests {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .card-account {
