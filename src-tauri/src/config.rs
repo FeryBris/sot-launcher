@@ -7,11 +7,10 @@
 //! which game it is for with the `X-SoT-Client` header (api_headers), and
 //! everything goes to SOT_API_BASE_URL with SOT_API_KEY.
 //!
-//! TEMPORARY: until sot.sk runs the merged site, Forever still lives on
-//! forever.sot.sk - SOT_API_BASE_URL_FOREVER / SOT_API_KEY_FOREVER in .env
-//! point Forever there. Delete those two lines once the move is done; no code
-//! change is needed. While they are set, Forever also has its own Discord
-//! sign-in, since that site issues its own tokens (keychain.rs).
+//! sot.sk runs the `web` repo since 2026-12-04 (Forever moved there from
+//! forever.sot.sk). SOT_API_BASE_URL_FOREVER / SOT_API_KEY_FOREVER are an
+//! optional override, unset in the build: set, they send Forever to another
+//! site, which then also gets its own Discord sign-in (keychain.rs).
 //!
 //! `set_active_client` is called by settings::load_settings, which every
 //! command runs first, so the active game always follows the one shown.
@@ -23,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// releases are published on the main site only).
 pub const API_KEY: &str = env!("SOT_API_KEY");
 const API_BASE_URL: &str = env!("SOT_API_BASE_URL");
-/// Temporary override (see the module comment): without them Forever uses
+/// Optional override (see the module comment): without them Forever uses
 /// the main site, which is the intended setup.
 const API_KEY_FOREVER: Option<&str> = option_env!("SOT_API_KEY_FOREVER");
 const API_BASE_URL_FOREVER: Option<&str> = option_env!("SOT_API_BASE_URL_FOREVER");
