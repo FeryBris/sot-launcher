@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, toRef, watch } from 'vue';
-import { check as checkForUpdate, type Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { onMounted, onUnmounted, ref, toRef, watch } from 'vue';
 import { getVersion } from '@tauri-apps/api/app';
 import HomeView from './views/Home.vue';
 import AddonsView from './views/Addons.vue';
@@ -28,14 +26,8 @@ import {
   switchClient,
 } from './store';
 import type { GameClient } from './types';
-import {
-  isSelfUpdateSupported,
-  logClientEvent,
-  onTrayPlay,
-  onTrayUpdateClicked,
-  openLauncherDownloadPage,
-  setTrayUpdateAvailable,
-} from './api';
+import { onTrayPlay, onTrayUpdateClicked, setTrayUpdateAvailable } from './api';
+import { availableUpdate, checkUpdate, initUpdater, installUpdate, updater } from './updater';
 
 type Tab = AppPage;
 
@@ -44,84 +36,29 @@ type Tab = AppPage;
 const tab = toRef(navigation, 'page');
 const appVersion = ref('');
 
-// False for a Linux install that isn't an AppImage (.deb/.rpm/pacman) —
-// downloadAndInstall() can't replace a binary under /usr/bin there, so
-// those users get a link to the download page instead of an install button.
-const selfUpdateSupported = ref(true);
-
-const updateAvailable = shallowRef<Update | null>(null);
-const updateState = ref<'idle' | 'checking' | 'downloading' | 'ready' | 'error'>('idle');
-const updateError = ref('');
-const updateProgress = ref(0);
-
 // Without this, a launcher left open across a release only learns about it
 // on next restart — most players just leave it running in the tray. 30min
 // catches a new release within a session without hammering the update server.
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 let updateCheckTimer: ReturnType<typeof setInterval> | undefined;
 
-/** Best-effort breadcrumb into debug.json — logClientEvent's own Rust side
- *  already swallows its errors, but the IPC call itself could still reject
- *  (e.g. mid-teardown), and a logging hiccup must never break the update
- *  flow it's trying to observe. */
-function logUpdateEvent(level: 'error' | 'info', message: string) {
-  logClientEvent(level, 'launcher_update', message).catch(() => {});
-}
-
-async function checkUpdate() {
-  updateState.value = 'checking';
-  try {
-    const update = await checkForUpdate();
-    if (update?.available) {
-      updateAvailable.value = update;
-      updateState.value = 'idle';
-    } else {
-      updateState.value = 'idle';
-    }
-  } catch (e) {
-    console.error('[updater] check failed:', e);
-    logUpdateEvent('error', `check failed: ${e}`);
-    updateState.value = 'error';
-    updateError.value = String(e);
-  }
-}
-
-async function installUpdate() {
-  if (!updateAvailable.value) return;
-  if (!selfUpdateSupported.value) {
-    void openLauncherDownloadPage(store.apiBaseUrl);
-    return;
-  }
-  updateState.value = 'downloading';
-  let downloaded = 0;
-  let total = 0;
-  try {
-    await updateAvailable.value.downloadAndInstall((event) => {
-      if (event.event === 'Started') {
-        total = event.data.contentLength ?? 0;
-      } else if (event.event === 'Progress') {
-        downloaded += event.data.chunkLength;
-        updateProgress.value = total > 0 ? Math.round((downloaded / total) * 100) : 0;
-      } else if (event.event === 'Finished') {
-        updateProgress.value = 100;
-      }
-    });
-    updateState.value = 'ready';
-    // Windows' update handoff exits this process so the installer can
-    // replace its files, whether or not that installer is actually allowed
-    // to run under strict AppLocker/WDAC policies — if this is the last
-    // entry debug.json ever gets, that silence is itself the diagnosis.
-    await logClientEvent(
-      'info',
-      'launcher_update',
-      'install downloaded, relaunching to hand off to installer'
-    ).catch(() => {});
-    await relaunch();
-  } catch (e) {
-    console.error('[updater] install failed:', e);
-    logUpdateEvent('error', `install failed: ${e}`);
-    updateState.value = 'error';
-    updateError.value = String(e);
+/**
+ * Errors are shown on the page where they're fixed, next to their button -
+ * never as loose text in the sidebar. The sidebar only marks which page has
+ * one (a red dot on its nav item).
+ */
+function hasProblem(t: Tab): boolean {
+  switch (t) {
+    case 'addons':
+      return !!(store.manifestError || store.syncError);
+    case 'sync':
+      return !!(store.guildSyncError || store.guildRosterSyncError || store.guildRosterReadError);
+    case 'backups':
+      return !!store.wtfSyncError;
+    case 'settings':
+      return !!store.discordError;
+    default:
+      return false;
   }
 }
 
@@ -129,7 +66,7 @@ async function installUpdate() {
 // the tray itself has no idea whether an update exists, it just relays
 // whatever this side decides.
 watch(
-  updateAvailable,
+  availableUpdate,
   (val) => {
     void setTrayUpdateAvailable(val !== null);
   },
@@ -181,12 +118,12 @@ watch(
 onMounted(async () => {
   appVersion.value = await getVersion();
   await initStore();
-  selfUpdateSupported.value = await isSelfUpdateSupported();
-  checkUpdate();
+  await initUpdater();
+  void checkUpdate();
 
   await onTrayUpdateClicked(() => {
-    if (updateAvailable.value) {
-      installUpdate();
+    if (availableUpdate.value) {
+      void installUpdate();
     }
   });
   await onTrayPlay(({ client, launch }) => {
@@ -198,12 +135,8 @@ onMounted(async () => {
     playNow();
   }
 
-  updateCheckTimer = setInterval(() => {
-    // Don't let a periodic recheck interrupt a download already in flight
-    // or one that's finished and waiting to relaunch.
-    if (updateState.value === 'downloading' || updateState.value === 'ready') return;
-    checkUpdate();
-  }, UPDATE_CHECK_INTERVAL_MS);
+  // checkUpdate itself skips while a download is in flight or waiting to relaunch.
+  updateCheckTimer = setInterval(() => void checkUpdate(), UPDATE_CHECK_INTERVAL_MS);
 });
 
 onUnmounted(() => {
@@ -248,6 +181,7 @@ onUnmounted(() => {
           @click="tab = 'sync'"
         >
           Sync
+          <span v-if="hasProblem('sync')" class="nav-dot" aria-label="needs attention" />
         </button>
         <button
           v-if="tabVisible('logs')"
@@ -272,6 +206,7 @@ onUnmounted(() => {
           @click="tab = 'addons'"
         >
           Addons
+          <span v-if="hasProblem('addons')" class="nav-dot" aria-label="needs attention" />
         </button>
         <button
           v-if="tabVisible('backups')"
@@ -280,41 +215,35 @@ onUnmounted(() => {
           @click="tab = 'backups'"
         >
           Backups
+          <span v-if="hasProblem('backups')" class="nav-dot" aria-label="needs attention" />
         </button>
         <button class="nav-item" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
           Settings
+          <span v-if="hasProblem('settings')" class="nav-dot" aria-label="needs attention" />
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <div v-if="updateAvailable" class="update-banner">
-          <div class="update-text">Update {{ updateAvailable.version }} available</div>
+        <!-- Only when there IS an update; a failed check shows in Settings, not here. -->
+        <div v-if="availableUpdate" class="update-banner">
+          <div class="update-text">Update {{ availableUpdate.version }} available</div>
           <button
             class="update-btn"
-            :disabled="updateState === 'downloading'"
+            :disabled="updater.state === 'downloading'"
             @click="installUpdate"
           >
-            <template v-if="!selfUpdateSupported">Download update</template>
+            <template v-if="!updater.selfUpdateSupported">Download update</template>
             <template v-else>{{
-              updateState === 'downloading' ? `Updating ${updateProgress}%` : 'Update & Restart'
+              updater.state === 'downloading' ? `Updating ${updater.progress}%` : 'Update & Restart'
             }}</template>
           </button>
-          <div v-if="!selfUpdateSupported" class="update-notice">
+          <div v-if="!updater.selfUpdateSupported" class="update-notice">
             This install can't auto-update — opens sot.sk/sot-launcher to download it manually.
           </div>
-          <div
-            v-if="selfUpdateSupported && updateState === 'error'"
-            class="update-install-error"
-            :title="updateError"
-          >
+          <!-- The user clicked this button, so its failure belongs right here. -->
+          <div v-if="updater.installError" class="update-install-error" :title="updater.installError">
             Update failed — try again
           </div>
-        </div>
-        <div v-else-if="updateState === 'error'" class="update-error" :title="updateError">
-          Update check failed
-        </div>
-        <div v-if="store.manifestError" class="manifest-error" :title="store.manifestError">
-          Guild server error — check Settings
         </div>
         <div v-if="store.settings.discordSignedIn" class="discord-status">
           <img
@@ -325,10 +254,13 @@ onUnmounted(() => {
           />
           <span class="discord-name">{{ store.settings.discordUsername }}</span>
         </div>
-        <button v-else class="discord-signin-btn" @click="signInWithDiscord">Sign in</button>
-        <div v-if="store.discordError" class="discord-error" :title="store.discordError">
-          Sign-in failed — try again
-        </div>
+        <template v-else>
+          <button class="discord-signin-btn" @click="signInWithDiscord">Sign in</button>
+          <!-- Next to the button that failed; the full reason is in Settings. -->
+          <div v-if="store.discordError" class="discord-error" :title="store.discordError">
+            Sign-in failed — try again
+          </div>
+        </template>
       </div>
     </aside>
 
@@ -461,6 +393,22 @@ onUnmounted(() => {
   color: var(--accent-strong);
 }
 
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* hasProblem(): this page has an error to look at. */
+.nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 .sidebar-footer {
   margin-top: auto;
   padding: 12px;
@@ -500,11 +448,6 @@ onUnmounted(() => {
   cursor: default;
 }
 
-.update-error {
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
 .update-install-error {
   font-size: 11px;
   font-weight: 600;
@@ -514,17 +457,6 @@ onUnmounted(() => {
 .update-notice {
   font-size: 11px;
   color: var(--text-dim);
-}
-
-.manifest-error {
-  background: var(--bg-panel);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius);
-  padding: 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--danger);
-  text-align: center;
 }
 
 .discord-error {

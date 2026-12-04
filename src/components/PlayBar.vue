@@ -3,47 +3,84 @@ import { computed } from 'vue';
 import { PhPlay } from '@phosphor-icons/vue';
 import {
   currentGamePath,
+  goTo,
   pendingCount as computePendingCount,
   pendingUpdateCount as computePendingUpdateCount,
   playNow,
   store,
   syncNow,
+  type AppPage,
 } from '../store';
 
+/*
+ * The bar's status line is about the SoT addons (and what's being uploaded
+ * right now). It used to have a "Sync" button next to Play - that installed
+ * / updated the SoT addons, did nothing visible when they were already
+ * current, and read like the Sync page (characters, roster). Now there's an
+ * "Update addons" button only when there's something to update, and a
+ * problem is one plain sentence with a link to the page that fixes it
+ * (the details are there, not here).
+ */
 const pendingCount = computed(computePendingCount);
 const pendingUpdateCount = computed(computePendingUpdateCount);
 
 const canPlay = computed(() => !!currentGamePath() && pendingCount.value === 0 && !store.syncing);
-const canSync = computed(() => !!currentGamePath() && !!store.manifest && !store.syncing);
+const canUpdate = computed(() => !!currentGamePath() && !!store.manifest && !store.syncing);
 
 async function play() {
   await playNow();
 }
 
-function statusLabel() {
-  if (!currentGamePath()) return 'Set your game folder in Settings first';
-  if (store.syncing && store.syncProgress) {
-    return `${store.syncProgress.stage} ${store.syncProgress.item} (${store.syncProgress.current}/${store.syncProgress.total})`;
-  }
-  if (store.syncing) return 'Syncing...';
-  if (store.guildSyncing) {
-    return store.guildSyncData.length === 1
-      ? `Syncing ${store.guildSyncData[0].name}...`
-      : `Syncing ${store.guildSyncData.length} characters...`;
-  }
-  if (store.guildRosterSyncing) return 'Syncing guild roster...';
-  if (store.manifestError) return `Guild server error: ${store.manifestError}`;
-  if (pendingUpdateCount.value > 0) return `${pendingUpdateCount.value} item(s) need updating`;
-  if (pendingCount.value > 0) return 'Some addons were unchecked and need to be disabled';
-  return 'Up to date';
+interface Status {
+  text: string;
+  tone: 'dim' | 'busy' | 'problem';
+  /** Where the fix is, shown as an "Open ..." link. */
+  page?: AppPage;
+  pageLabel?: string;
 }
+
+const status = computed<Status>(() => {
+  if (!currentGamePath()) {
+    return { text: 'Choose your game folder first.', tone: 'problem', page: 'settings', pageLabel: 'Open Settings' };
+  }
+  if (store.syncing && store.syncProgress) {
+    const p = store.syncProgress;
+    return { text: `Updating SoT addons: ${p.item} (${p.current}/${p.total})`, tone: 'busy' };
+  }
+  if (store.syncing) return { text: 'Updating SoT addons…', tone: 'busy' };
+  if (store.guildSyncing) {
+    return {
+      text:
+        store.guildSyncData.length === 1
+          ? `Uploading ${store.guildSyncData[0].name}…`
+          : `Uploading ${store.guildSyncData.length} characters…`,
+      tone: 'busy',
+    };
+  }
+  if (store.guildRosterSyncing) return { text: 'Uploading the guild roster…', tone: 'busy' };
+  if (store.manifestError) {
+    return { text: "Couldn't reach the guild website.", tone: 'problem', page: 'addons', pageLabel: 'Open Addons' };
+  }
+  if (store.syncError) {
+    return { text: "Some SoT addons couldn't be updated.", tone: 'problem', page: 'addons', pageLabel: 'Open Addons' };
+  }
+  if (pendingUpdateCount.value > 0) {
+    return { text: `${pendingUpdateCount.value} SoT addon update(s) available.`, tone: 'dim' };
+  }
+  if (pendingCount.value > 0) return { text: 'Some SoT addons need to be turned off.', tone: 'dim' };
+  return { text: 'SoT addons are up to date.', tone: 'dim' };
+});
 </script>
 
 <template>
   <footer class="playbar">
     <div class="status">
-      <div class="status-label">{{ statusLabel() }}</div>
-      <div v-if="store.syncError" class="status-error">{{ store.syncError }}</div>
+      <div class="status-label" :class="status.tone">
+        {{ status.text }}
+        <button v-if="status.page" class="status-link" @click="goTo(status.page)">
+          {{ status.pageLabel }}
+        </button>
+      </div>
       <div v-if="store.syncing" class="progress-track">
         <div
           class="progress-fill"
@@ -57,8 +94,8 @@ function statusLabel() {
     </div>
 
     <div class="actions">
-      <button class="sync-btn" :disabled="!canSync" @click="syncNow">
-        {{ pendingUpdateCount > 0 ? `Update (${pendingUpdateCount})` : 'Sync' }}
+      <button v-if="pendingCount > 0" class="sync-btn" :disabled="!canUpdate" @click="syncNow">
+        {{ pendingUpdateCount > 0 ? `Update addons (${pendingUpdateCount})` : 'Apply addon changes' }}
       </button>
       <button class="play-btn" :disabled="!canPlay" @click="play">
         Play
@@ -67,7 +104,6 @@ function statusLabel() {
     </div>
   </footer>
 </template>
-
 <style scoped>
 .playbar {
   position: fixed;
@@ -94,10 +130,23 @@ function statusLabel() {
   color: var(--text-dim);
 }
 
-.status-error {
-  font-size: 11px;
+.status-label.busy {
+  color: var(--text);
+}
+
+.status-label.problem {
   color: var(--danger);
-  margin-top: 2px;
+}
+
+.status-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: 6px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .progress-track {

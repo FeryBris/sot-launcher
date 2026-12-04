@@ -15,6 +15,19 @@ import {
 import { isWindows } from '../platform';
 import * as api from '../api';
 import type { LutrisGame } from '../types';
+import { getVersion } from '@tauri-apps/api/app';
+import { availableUpdate, checkUpdate, installUpdate, updater } from '../updater';
+
+const appVersion = ref('');
+void getVersion().then((v) => (appVersion.value = v));
+
+/** Time of the last update check ("14:05") - a clock time doesn't go stale
+ *  while the page stays open, unlike "5 min ago". */
+const checkedAt = computed(() =>
+  updater.checkedAt
+    ? new Date(updater.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : ''
+);
 
 const launchCmdDraft = ref(store.settings.launchCommand ?? '');
 const launchCmdSaved = ref(false);
@@ -232,11 +245,44 @@ async function onAutoLaunchChange(e: Event) {
         the guild website.
       </p>
     </section>
+
+    <section class="field">
+      <label>SoT Companion</label>
+      <div class="row">
+        <span class="version-line">
+          Version {{ appVersion }}
+          <template v-if="updater.state === 'checking'"> · checking for updates…</template>
+          <template v-else-if="availableUpdate"> · update {{ availableUpdate.version }} available</template>
+          <template v-else-if="updater.checkError"> · couldn't check for updates</template>
+          <template v-else-if="updater.checkedAt"> · up to date (checked at {{ checkedAt }})</template>
+        </span>
+        <button
+          v-if="availableUpdate"
+          class="btn accent"
+          :disabled="updater.state === 'downloading'"
+          @click="installUpdate"
+        >
+          {{ updater.state === 'downloading' ? `Updating ${updater.progress}%` : 'Update & Restart' }}
+        </button>
+        <button v-else class="btn" :disabled="updater.state === 'checking'" @click="checkUpdate">
+          Check for updates
+        </button>
+      </div>
+      <p v-if="updater.checkError" class="hint error">{{ updater.checkError }}</p>
+      <p v-if="updater.installError" class="hint error">{{ updater.installError }}</p>
+      <p class="hint">Checks on its own every 30 minutes while SoT Companion runs.</p>
+    </section>
   </div>
 </template>
 
 <style scoped>
 /* Layout, fields, buttons, hints and checkboxes: page.css. */
+.version-line {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .path {
   flex: 1;
   background: var(--bg-panel);
