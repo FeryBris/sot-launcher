@@ -24,8 +24,16 @@ const gameName = computed(() => GAME_NAMES[store.settings.activeClient])
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
 
 const addons = computed(() => store.manifest?.addons ?? [])
+// The website's three categories (types.rs AddonEntry.category). Recommended
+// is on by default but can be unticked (is_addon_wanted); it used to fall
+// under Optional here, which read as "off unless you want it".
 const required = computed(() => addons.value.filter((a) => a.category === 'mandatory').sort(byName))
-const optional = computed(() => addons.value.filter((a) => a.category !== 'mandatory').sort(byName))
+const recommended = computed(() =>
+  addons.value.filter((a) => a.category === 'recommended').sort(byName)
+)
+const optional = computed(() =>
+  addons.value.filter((a) => a.category !== 'mandatory' && a.category !== 'recommended').sort(byName)
+)
 
 const pending = computed(pendingUpdateCount)
 const canInstall = computed(() => !!currentGamePath() && !!store.manifest && !store.syncing)
@@ -111,9 +119,17 @@ async function onDeleteForever(name: string) {
         </div>
       </section>
 
+      <section v-if="recommended.length" class="group">
+        <h2>Recommended ({{ recommended.length }})</h2>
+        <p class="hint">On by default. Untick one to leave it out; it moves to Interface/.DisabledAddons.</p>
+        <div class="list">
+          <AddonRow v-for="a in recommended" :key="a.name" :addon="a" />
+        </div>
+      </section>
+
       <section v-if="optional.length" class="group">
         <h2>Optional ({{ optional.length }})</h2>
-        <p class="hint">Untick one to leave it out; an installed one moves to Interface/.DisabledAddons.</p>
+        <p class="hint">Off by default. Tick one to install it; unticking moves it to Interface/.DisabledAddons.</p>
         <div class="list">
           <AddonRow v-for="a in optional" :key="a.name" :addon="a" />
         </div>
