@@ -81,7 +81,7 @@ async function onVerboseLoggingChange(e: Event) {
           :checked="store.settings.verboseLogging"
           @change="onVerboseLoggingChange"
         />
-        Log everything the launcher does to debug.log (not just errors)
+        Log everything SoT Companion does to debug.log (not just errors)
       </label>
       <p class="hint">
         Useful when troubleshooting an issue with support — leave this off otherwise, since it

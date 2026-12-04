@@ -126,7 +126,7 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
 
       <div v-if="!supports('characterSync')" class="empty">
         Character sync for {{ GAME_NAMES[store.settings.activeClient] }} is coming in the next
-        launcher update. Until then you can already set the game folder in Settings and launch the
+        SoT Companion update. Until then you can already set the game folder in Settings and launch the
         game with Play.
       </div>
 

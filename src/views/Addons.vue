@@ -153,7 +153,7 @@ async function onDeleteForever(name: string) {
 
       <section v-if="customAddons.length" class="group">
         <h2>Custom Addons ({{ customAddons.length }})</h2>
-        <p class="custom-hint">Installed outside the guild launcher — never auto-synced or updated, but you can still enable/disable or delete them here.</p>
+        <p class="custom-hint">Installed outside SoT Companion — never auto-synced or updated, but you can still enable/disable or delete them here.</p>
         <div class="list">
           <div v-for="c in customAddons" :key="c.files[0]" class="custom-row" :class="{ dim: c.disabled }">
             <div class="custom-main">

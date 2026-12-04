@@ -1,29 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { PhCloud } from '@phosphor-icons/vue';
 import {
   GAME_NAMES,
   confirmGameFolder,
   store,
-  supports,
   saveAutoLaunch,
   saveCloseToTray,
   saveHideOnLaunch,
   saveGamePath,
   saveLaunchCommand,
-  saveWtfSyncAutoPull,
-  saveWtfSyncAutoPush,
   signInWithDiscord,
   signOutDiscord,
 } from '../store';
 import { isWindows } from '../platform';
 import * as api from '../api';
 import type { LutrisGame } from '../types';
-import SyncLogsDialog from '../components/SyncLogsDialog.vue';
-import WtfSyncDialog from '../components/WtfSyncDialog.vue';
-
-const showSyncLogs = ref(false);
-const showWtfSync = ref(false);
 
 const launchCmdDraft = ref(store.settings.launchCommand ?? '');
 const launchCmdSaved = ref(false);
@@ -107,18 +98,10 @@ async function onCloseToTrayChange(e: Event) {
 async function onAutoLaunchChange(e: Event) {
   await saveAutoLaunch((e.target as HTMLInputElement).checked);
 }
-
-async function onWtfAutoPullChange(e: Event) {
-  await saveWtfSyncAutoPull((e.target as HTMLInputElement).checked);
-}
-
-async function onWtfAutoPushChange(e: Event) {
-  await saveWtfSyncAutoPush((e.target as HTMLInputElement).checked);
-}
 </script>
 
 <template>
-  <div class="settings">
+  <div class="settings page">
     <h1>Settings</h1>
 
     <section class="field">
@@ -212,7 +195,7 @@ async function onWtfAutoPushChange(e: Event) {
           :checked="store.settings.hideOnLaunch"
           @change="onHideOnLaunchChange"
         />
-        Hide the launcher in the system tray once the game starts
+        Hide SoT Companion in the system tray once the game starts
       </label>
       <label class="checkbox-row">
         <input
@@ -220,11 +203,11 @@ async function onWtfAutoPushChange(e: Event) {
           :checked="store.settings.closeToTray"
           @change="onCloseToTrayChange"
         />
-        Hide to the system tray when closing the launcher window
+        Hide to the system tray when closing the SoT Companion window
       </label>
       <label class="checkbox-row">
         <input type="checkbox" :checked="store.settings.autoLaunch" @change="onAutoLaunchChange" />
-        Automatically sync and launch when the launcher opens
+        Automatically sync and start the game when SoT Companion opens
       </label>
     </section>
 
@@ -244,93 +227,16 @@ async function onWtfAutoPushChange(e: Event) {
         <button class="btn accent" @click="signInWithDiscord">Sign in with Discord</button>
       </div>
       <p v-if="store.discordError" class="hint error">{{ store.discordError }}</p>
-      <p class="hint">Links your Discord identity so your WTF folder can sync across devices.</p>
-    </section>
-
-    <section v-if="store.settings.discordSignedIn && supports('wtfSync')" class="field">
-      <label>Settings Backup</label>
       <p class="hint">
-        Backs up your account/character settings and every addon's saved data (keybinds, macros,
-        chat and UI layout, ElvUI/WeakAuras/DBM profiles, ...) to the cloud — a WoW install can have
-        several accounts, each backed up independently.
-      </p>
-
-      <div class="row">
-        <button class="btn" @click="showWtfSync = true">
-          <PhCloud :size="15" weight="bold" />
-          Manage Backups
-        </button>
-      </div>
-
-      <label class="checkbox-row">
-        <input
-          type="checkbox"
-          :checked="store.settings.wtfSyncAutoPull"
-          @change="onWtfAutoPullChange"
-        />
-        Automatically restore the latest backup when the launcher opens
-      </label>
-      <label class="checkbox-row">
-        <input
-          type="checkbox"
-          :checked="store.settings.wtfSyncAutoPush"
-          @change="onWtfAutoPushChange"
-        />
-        Automatically back up my changes after the game closes
-      </label>
-      <p class="hint">
-        Applies to every account already set up on this device. Both still ask for confirmation if
-        the other side changed since this device's last sync for that account — nothing is ever
-        overwritten silently. World of Warcraft must be closed to back up or restore.
+        Links your Discord identity, so your characters, logs and backups go to your account on
+        the guild website.
       </p>
     </section>
-
-    <section v-if="supports('characterSync')" class="field">
-      <label>Sync</label>
-      <div class="row">
-        <button class="btn" @click="showSyncLogs = true">View Sync Logs</button>
-      </div>
-      <p class="hint">
-        Your character and guild roster data sync to the website automatically in the background.
-        See the log for a history of those attempts, including any that failed and why.
-      </p>
-    </section>
-
-    <SyncLogsDialog v-if="showSyncLogs" @close="showSyncLogs = false" />
-    <WtfSyncDialog v-if="showWtfSync" @close="showWtfSync = false" />
   </div>
 </template>
 
 <style scoped>
-.settings {
-  padding: 24px 28px;
-  max-width: 640px;
-}
-
-h1 {
-  font-size: 20px;
-  margin: 0 0 24px;
-}
-
-.field {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 22px;
-}
-
-label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.row {
-  display: flex;
-}
-
+/* Layout, fields, buttons, hints and checkboxes: page.css. */
 .path {
   flex: 1;
   background: var(--bg-panel);
@@ -344,40 +250,6 @@ label {
 
 .path[readonly] {
   color: var(--text-dim);
-}
-
-.btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: var(--radius);
-  padding: 9px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.btn:hover {
-  border-color: var(--accent-dim);
-}
-
-.hint {
-  margin: 8px 0 0;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-.hint code {
-  background: var(--bg-panel);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-
-.hint.error {
-  color: var(--danger);
 }
 
 .platform-tabs {
@@ -477,16 +349,6 @@ label {
   letter-spacing: 0.04em;
 }
 
-.btn.accent {
-  background: var(--accent);
-  color: #062028;
-  border-color: var(--accent);
-}
-
-.btn.accent:hover {
-  border-color: var(--accent-strong);
-}
-
 .discord-row {
   align-items: center;
 }
@@ -502,25 +364,5 @@ label {
   flex: 1;
   font-size: 13px;
   color: var(--text);
-}
-
-.checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-transform: none;
-  letter-spacing: normal;
-  font-weight: 400;
-  font-size: 13px;
-  color: var(--text);
-  margin-bottom: 10px;
-  cursor: pointer;
-}
-
-.checkbox-row input[type='checkbox'] {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent);
-  flex-shrink: 0;
 }
 </style>

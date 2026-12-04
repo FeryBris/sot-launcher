@@ -1,0 +1,99 @@
+/* Shared layout for the content pages (Settings, Sync, Backups, ...): a page
+   is <div class="page"> with an <h1>, then <section class="field"> blocks,
+   each starting with a <label> heading. Moved here from Settings.vue's own
+   scoped styles so every page looks the same. */
+
+.page {
+  padding: 24px 28px;
+  max-width: 640px;
+}
+
+.page h1 {
+  font-size: 20px;
+  margin: 0 0 24px;
+}
+
+.page .field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.page .field > label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.page .row {
+  display: flex;
+}
+
+.page .btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.page .btn:hover {
+  border-color: var(--accent-dim);
+}
+
+.page .btn.accent {
+  background: var(--accent);
+  color: #062028;
+  border-color: var(--accent);
+}
+
+.page .btn.accent:hover {
+  border-color: var(--accent-strong);
+}
+
+.page .btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.page .hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.page .hint code {
+  background: var(--bg-panel);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.page .hint.error {
+  color: var(--danger);
+}
+
+.page .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.page .checkbox-row input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}

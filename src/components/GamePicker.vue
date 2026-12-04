@@ -32,7 +32,7 @@ async function choose(client: GameClient) {
   <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <h2 id="picker-title">Which game do you play the most?</h2>
     <p class="hint">
-      The launcher will open with this game. Play both? No problem: switch between them any time
+      SoT Companion will open with this game. Play both? No problem: switch between them any time
       with the WotLK | Forever switch in the sidebar, and change your choice whenever you like.
     </p>
     <div class="games">

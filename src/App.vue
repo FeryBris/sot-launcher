@@ -8,6 +8,8 @@ import AddonsView from './views/Addons.vue';
 import LogsView from './views/Logs.vue';
 import RaidsView from './views/Raids.vue';
 import SettingsView from './views/Settings.vue';
+import SyncView from './views/Sync.vue';
+import BackupsView from './views/Backups.vue';
 import PlayBar from './components/PlayBar.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import GamePicker from './components/GamePicker.vue';
@@ -32,7 +34,7 @@ import {
   setTrayUpdateAvailable,
 } from './api';
 
-type Tab = 'home' | 'addons' | 'logs' | 'raids' | 'settings';
+type Tab = 'home' | 'sync' | 'logs' | 'raids' | 'addons' | 'backups' | 'settings';
 
 const tab = ref<Tab>('home');
 const appVersion = ref('');
@@ -137,6 +139,10 @@ function tabVisible(t: Tab): boolean {
   switch (t) {
     case 'addons':
       return supports('addons');
+    case 'sync':
+      return supports('characterSync');
+    case 'backups':
+      return supports('wtfSync');
     case 'logs':
       return supports('combatLogs');
     case 'raids':
@@ -206,7 +212,7 @@ onUnmounted(() => {
       <div class="brand">
         <div class="brand-row">
           <img class="brand-mark" :src="logo" alt="" />
-          <span class="brand-name">Launcher</span>
+          <span class="brand-name">SoT Companion</span>
         </div>
         <div class="version">v{{ appVersion }}</div>
       </div>
@@ -231,12 +237,12 @@ onUnmounted(() => {
           Home
         </button>
         <button
-          v-if="tabVisible('addons')"
+          v-if="tabVisible('sync')"
           class="nav-item"
-          :class="{ active: tab === 'addons' }"
-          @click="tab = 'addons'"
+          :class="{ active: tab === 'sync' }"
+          @click="tab = 'sync'"
         >
-          Addons
+          Sync
         </button>
         <button
           v-if="tabVisible('logs')"
@@ -253,6 +259,22 @@ onUnmounted(() => {
           @click="tab = 'raids'"
         >
           Raids
+        </button>
+        <button
+          v-if="tabVisible('addons')"
+          class="nav-item"
+          :class="{ active: tab === 'addons' }"
+          @click="tab = 'addons'"
+        >
+          Addons
+        </button>
+        <button
+          v-if="tabVisible('backups')"
+          class="nav-item"
+          :class="{ active: tab === 'backups' }"
+          @click="tab = 'backups'"
+        >
+          Backups
         </button>
         <button class="nav-item" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
           Settings
@@ -310,6 +332,8 @@ onUnmounted(() => {
       <AddonsView v-if="tabVisible('addons')" v-show="tab === 'addons'" />
       <LogsView v-if="tabVisible('logs')" v-show="tab === 'logs'" />
       <RaidsView v-if="tabVisible('raids')" v-show="tab === 'raids'" />
+      <SyncView v-if="tabVisible('sync')" v-show="tab === 'sync'" />
+      <BackupsView v-if="tabVisible('backups')" v-show="tab === 'backups'" />
       <SettingsView v-show="tab === 'settings'" />
     </main>
   </div>
