@@ -11,6 +11,14 @@ const STATE_FILENAME: &str = ".sotlauncher.json";
 const DISABLED_DIR_NAME: &str = ".DisabledAddons";
 const DELETED_DIR_NAME: &str = ".DeletedAddons";
 
+/// The guild's own addons (SoTGuildSync, SoTCharacterSync, SoTRaidLootSync,
+/// SoTBookie, ...) - the only ones SoT Companion installs, updates or ever
+/// moves. Everything else in Interface/AddOns is the player's (CurseForge),
+/// including third-party addons older launchers installed from the manifest.
+pub fn is_sot_addon(name: &str) -> bool {
+    name.starts_with("SoT")
+}
+
 fn addon_dir_for(game_path: &str) -> PathBuf {
     PathBuf::from(game_path).join("Interface").join("AddOns")
 }
@@ -608,6 +616,9 @@ pub async fn sync_addons(
     let mut by_name: HashMap<String, AddonStateEntry> =
         load_addons_state(&addon_dir).into_iter().map(|e| (e.name.clone(), e)).collect();
 
+    // fetch_manifest already keeps only SoT addons; a manifest handed in from
+    // elsewhere (or cached by an older version) must not install others.
+    let addons: Vec<&AddonEntry> = addons.iter().filter(|a| is_sot_addon(&a.name)).collect();
     let total = addons.len();
     let manifest_names: HashSet<&str> = addons.iter().map(|a| a.name.as_str()).collect();
 
@@ -775,14 +786,21 @@ pub async fn sync_addons(
         emit_progress(app, &addon.name, "done", idx + 1, total, None);
     }
 
-    // Addons that were installed previously but no longer appear in the
+    // SoT addons that were installed previously but no longer appear in the
     // manifest at all (e.g. an officer deleted the entry) get disabled too,
     // same as an unchecked one - reversible, not deleted outright. Trashed
     // entries are left alone — being off the manifest doesn't change
-    // anything about something already sitting in Trash.
+    // anything about something already sitting in Trash. Non-SoT addons an
+    // older launcher installed are never touched: they're the player's now.
     let stale: Vec<String> = by_name
         .iter()
-        .filter(|(name, e)| e.kind != "custom" && !e.disabled && !e.deleted && !manifest_names.contains(name.as_str()))
+        .filter(|(name, e)| {
+            e.kind != "custom"
+                && is_sot_addon(name)
+                && !e.disabled
+                && !e.deleted
+                && !manifest_names.contains(name.as_str())
+        })
         .map(|(name, _)| name.clone())
         .collect();
     for name in stale {
@@ -864,6 +882,16 @@ pub async fn sync_wtf_files(app: &AppHandle, game_path: &str, files: &[WtfEntry]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_guilds_own_addons_count_as_sot_addons() {
+        for name in ["SoTGuildSync", "SoTCharacterSync", "SoTRaidLootSync", "SoTBookie"] {
+            assert!(is_sot_addon(name), "{name}");
+        }
+        for name in ["DBM-Core", "Details", "Sotto", "sotguildsync", "MySoTAddon", ""] {
+            assert!(!is_sot_addon(name), "{name}");
+        }
+    }
 
     fn make_test_zip(path: &Path) {
         let file = std::fs::File::create(path).unwrap();

@@ -93,7 +93,8 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
           {{ store.guildSyncData.length }} character(s) · last upload {{ ago(store.guildLastSyncedAt) }}
         </span>
         <button
-          v-if="store.settings.discordSignedIn && !store.guildSyncing && (store.guildSyncError || !store.guildLastSyncedAt)"
+          v-if="store.settings.discordSignedIn"
+          :disabled="store.guildSyncing"
           class="btn sync-btn"
           @click="syncCharactersNow"
         >
@@ -152,7 +153,8 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
           {{ ago(store.guildRosterLastSyncedAt) }}
         </span>
         <button
-          v-if="store.settings.discordSignedIn && !store.guildRosterSyncing && (store.guildRosterSyncError || !store.guildRosterLastSyncedAt)"
+          v-if="store.settings.discordSignedIn"
+          :disabled="store.guildRosterSyncing"
           class="btn sync-btn"
           @click="syncRosterNow"
         >

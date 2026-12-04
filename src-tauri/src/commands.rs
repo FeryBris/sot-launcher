@@ -581,11 +581,14 @@ async fn fetch_manifest_inner(app: &AppHandle, state: &State<'_, AppState>) -> R
         return Err(format!("HTTP {} while fetching manifest", resp.status()));
     }
     let body = resp.text().await.map_err(|e| e.to_string())?;
-    let manifest = serde_json::from_str::<Manifest>(&body).map_err(|e| {
+    let mut manifest = serde_json::from_str::<Manifest>(&body).map_err(|e| {
         let snippet: String = body.chars().take(300).collect();
         format!("couldn't parse manifest response ({e}). Server returned: {snippet}")
     })?;
     check_manifest_client(&manifest, client)?;
+    // SoT Companion installs only the guild's own addons; players manage
+    // everything else themselves (CurseForge). See sync::is_sot_addon.
+    manifest.addons.retain(|a| sync::is_sot_addon(&a.name));
     Ok(manifest)
 }
 
