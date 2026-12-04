@@ -19,6 +19,29 @@ pub fn is_sot_addon(name: &str) -> bool {
     name.starts_with("SoT")
 }
 
+/// A developer's game folder under git (e.g. the Forever addons repo, which
+/// is the `_forever_` folder itself): the SoT addon folders in it are the
+/// working copy, newer than anything the site serves. Sync must never
+/// install over them, disable or trash them - that once replaced the repo's
+/// SoTCharacterSync 0.5.1 with the site's 0.4.1 and deleted its new files.
+/// Looks for `.git` from the addon's folder up to the game folder, no
+/// further. Players' game folders have none.
+fn is_dev_checkout(game_path: &str, folder: &str) -> bool {
+    let root = PathBuf::from(game_path);
+    let mut dir = addon_dir_for(game_path).join(folder);
+    if !dir.exists() {
+        return false;
+    }
+    loop {
+        if dir.join(".git").exists() {
+            return true;
+        }
+        if dir == root || !dir.pop() || !dir.starts_with(&root) {
+            return false;
+        }
+    }
+}
+
 fn addon_dir_for(game_path: &str) -> PathBuf {
     PathBuf::from(game_path).join("Interface").join("AddOns")
 }
@@ -623,6 +646,13 @@ pub async fn sync_addons(
     let manifest_names: HashSet<&str> = addons.iter().map(|a| a.name.as_str()).collect();
 
     for (idx, addon) in addons.iter().enumerate() {
+        if is_dev_checkout(game_path, &addon.name) {
+            crate::debug_log::info(app, "sync_addons", &format!("{} left alone: its folder is a git checkout (development)", addon.name));
+            result.skipped.push(addon.name.clone());
+            emit_progress(app, &addon.name, "done", idx + 1, total, Some("git checkout, left alone".to_string()));
+            continue;
+        }
+
         let wanted = is_addon_wanted(addon, addon_enabled);
         let prev = by_name.get(&addon.name).cloned();
 
@@ -800,6 +830,7 @@ pub async fn sync_addons(
                 && !e.disabled
                 && !e.deleted
                 && !manifest_names.contains(name.as_str())
+                && !is_dev_checkout(game_path, name)
         })
         .map(|(name, _)| name.clone())
         .collect();
@@ -989,6 +1020,30 @@ mod tests {
         // OptionalDeps must never be picked up here - those don't break anything if missing.
         let (_, _, _, deps) = parse_toc("## OptionalDeps: Skada\n");
         assert!(deps.is_empty());
+    }
+
+    #[test]
+    fn dev_checkout_is_found_up_to_the_game_folder_only() {
+        let tmp = std::env::temp_dir().join(format!("sotgl-test-devcheckout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let game = tmp.join("_forever_");
+        std::fs::create_dir_all(game.join("Interface/AddOns/SoTCharacterSync")).unwrap();
+        let game_path = game.to_str().unwrap();
+
+        // No .git anywhere: a player's folder.
+        assert!(!is_dev_checkout(game_path, "SoTCharacterSync"));
+
+        // A .git above the game folder doesn't count.
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        assert!(!is_dev_checkout(game_path, "SoTCharacterSync"));
+
+        // The game folder is the repo: its addon folders are the working copy.
+        std::fs::create_dir_all(game.join(".git")).unwrap();
+        assert!(is_dev_checkout(game_path, "SoTCharacterSync"));
+        // A SoT addon that isn't there yet can still be installed.
+        assert!(!is_dev_checkout(game_path, "SoTNotInstalled"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
