@@ -453,6 +453,28 @@ export interface SyncableCombatLogSession extends CombatLogSession {
  *  it. WotLK entries are full GuildSyncData; Forever entries are the addon's
  *  own JSON (Rust: commands.rs read_characters) - only these fields are
  *  common to both. */
+/** SoTCharacterSync's `legacy` (0.7.0+ adds points, accountWide, earnedBy). */
+export interface LegacyExport {
+  /** Every completed achievement - not the Legacy Points. */
+  completed?: number
+  total?: number
+  /** Completed account-wide achievements = Legacy Points (0.7.0+). */
+  points?: number
+  trackLevel?: number | null
+  trackMax?: number | null
+  achievements?: LegacyAchievement[]
+}
+
+export interface LegacyAchievement {
+  id: number
+  name?: string | null
+  completed?: boolean
+  completedOn?: string | null
+  accountWide?: boolean
+  earnedBy?: string | null
+  criteria?: { text?: string | null; done?: boolean; quantity?: number | null; required?: number | null }[]
+}
+
 export interface SyncedCharacter {
   name: string
   class: string
@@ -467,7 +489,7 @@ export interface SyncedCharacter {
   /** Forever only (SoTCharacterSync 0.4+) - the Rust side passes the whole
    *  export through, so these arrive when the addon wrote them. */
   averageItemLevel?: number | null
-  legacy?: { completed?: number; total?: number; trackLevel?: number | null } | null
+  legacy?: LegacyExport | null
   pvp?: { rank?: number | null; rankMax?: number | null } | null
   /** SoTCharacterSync 0.6+: every completed quest ID (`completedAt` only for
    *  quests handed in from 0.5.0 on; an empty one arrives as `[]`). */

@@ -232,10 +232,11 @@ export function startDiscordLogin(apiBaseUrl: string): Promise<void> {
 }
 
 /** Opens a character's public page on the guild site in the system browser. */
-export function openCharacterPage(apiBaseUrl: string, name: string): Promise<void> {
+export function openCharacterPage(apiBaseUrl: string, name: string, tab?: string): Promise<void> {
   const site = new URL(apiBaseUrl)
   site.pathname = `/character/${encodeURIComponent(name)}`
-  site.search = ''
+  // The character page opens the tab named in ?tab= (e.g. "legacy").
+  site.search = tab ? `?tab=${encodeURIComponent(tab)}` : ''
   return open(site.toString())
 }
 

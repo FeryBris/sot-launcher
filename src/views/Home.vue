@@ -13,7 +13,9 @@ import {
 } from '../store';
 import { openCharacterPage } from '../api';
 import type { SyncedCharacter } from '../types';
+import LegacyCard from '../components/LegacyCard.vue';
 import MyLoot from '../components/MyLoot.vue';
+import { legacyByAccount } from '../legacy';
 import FetchedAgo from '../components/FetchedAgo.vue';
 import PageHelp from '../components/PageHelp.vue';
 
@@ -73,6 +75,11 @@ const RACE_KEY: Record<string, string> = {
 };
 
 const gameName = computed(() => GAME_NAMES[store.settings.activeClient]);
+
+// Forever only: Legacy is per WoW account, one card each (legacy.ts).
+const accountLegacies = computed(() =>
+  store.settings.activeClient === 'forever' ? legacyByAccount(store.guildSyncData) : [],
+);
 const characterAddon = computed(() => sotAddonStatus('SoTCharacterSync'));
 
 // Re-render "5 min ago" once a minute.
@@ -250,6 +257,17 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
       </template>
     </section>
 
+    <section v-if="accountLegacies.length" class="legacy">
+      <div class="legacy-grid">
+        <LegacyCard
+          v-for="legacy in accountLegacies"
+          :key="legacy.account"
+          :legacy="legacy"
+          :show-account="accountLegacies.length > 1"
+        />
+      </div>
+    </section>
+
     <section v-if="supports('myLoot')" class="loot">
       <div class="loot-heading">
         <h2>My Loot</h2>
@@ -272,6 +290,16 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
 
 .character {
   margin-bottom: 28px;
+}
+
+.legacy {
+  margin-bottom: 28px;
+}
+
+.legacy-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
 }
 
 .character h2 {

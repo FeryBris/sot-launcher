@@ -789,12 +789,18 @@ async fn sync_guild_data_to_web_inner(
         );
     }
 
-    // `account` is a local-only field (which WTF/Account/<name> folder this
-    // character came from) - strip it before sending. Every upload names its
-    // game; the Forever addon already writes `client` itself.
+    // `account` (which WTF/Account/<name> folder this character came from)
+    // stays on the PC; the site gets a hash of it instead, to group the
+    // characters of one WoW account (Legacy is per account). Every upload
+    // names its game; the Forever addon already writes `client` itself.
     for character in &mut characters {
         if let Some(obj) = character.as_object_mut() {
-            obj.remove("account");
+            if let Some(serde_json::Value::String(account)) = obj.remove("account") {
+                obj.insert(
+                    "accountKey".to_string(),
+                    serde_json::Value::String(crate::guild_sync::account_key(&account)),
+                );
+            }
             obj.entry("client")
                 .or_insert_with(|| serde_json::Value::String(s.active_client.as_str().to_string()));
         }

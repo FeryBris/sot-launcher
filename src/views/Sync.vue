@@ -12,6 +12,7 @@ import {
 } from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
 import PageHelp from '../components/PageHelp.vue';
+import { legacyByAccount } from '../legacy';
 
 // Everything SoT Companion reads from the guild addons' SavedVariables and
 // uploads to the website: one tab per addon, each with its upload state and
@@ -67,6 +68,8 @@ const characters = computed(() =>
   [...store.guildSyncData].sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name))
 );
 const showAccounts = computed(() => new Set(store.guildSyncData.map((c) => c.account)).size > 1);
+// Forever: one Legacy line per WoW account (legacy.ts), not a column.
+const accountLegacies = computed(() => (isForever.value ? legacyByAccount(store.guildSyncData) : []));
 
 const roster = computed(() => store.guildRoster);
 const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnline).length ?? 0);
@@ -172,7 +175,18 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
         No character data yet — log in to a guild character with SoTCharacterSync enabled. Each
         character you play on this PC appears here.
       </p>
-      <table v-else class="table">
+      <!-- Legacy is per WoW account: one line each, not a column per character. -->
+      <div v-if="characters.length && accountLegacies.length" class="legacy-lines">
+        <p v-for="legacy in accountLegacies" :key="legacy.account" class="legacy-line">
+          <span v-if="accountLegacies.length > 1" class="dim">{{ legacy.label }}: </span>
+          Legacy: <strong>{{ legacy.points ?? '—' }}</strong> points
+          <template v-if="legacy.trackLevel !== null">
+            · Track {{ legacy.trackLevel }} / {{ legacy.trackMax ?? '?' }}</template>
+          <template v-if="legacy.completed !== null">
+            · {{ legacy.completed }} / {{ legacy.total ?? '?' }} achievements</template>
+        </p>
+      </div>
+      <table v-if="characters.length" class="table">
         <thead>
           <tr>
             <th>Character</th>
@@ -180,7 +194,6 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
             <th>Class</th>
             <th>Guild rank</th>
             <th v-if="isForever" class="num">Item level</th>
-            <th v-if="isForever" class="num">Legacy</th>
             <th v-if="isForever" class="num">Honor rank</th>
             <th v-if="isForever" class="num" title="Completed quests">Quests</th>
             <th v-if="showAccounts">Account</th>
@@ -194,9 +207,6 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
             <td>{{ c.class }}</td>
             <td>{{ c.guildRank ?? '—' }}</td>
             <td v-if="isForever" class="num">{{ c.averageItemLevel ?? '—' }}</td>
-            <td v-if="isForever" class="num">
-              {{ c.legacy ? `${c.legacy.completed ?? 0} / ${c.legacy.total ?? 0}` : '—' }}
-            </td>
             <td v-if="isForever" class="num">
               {{ c.pvp?.rank != null ? `${c.pvp.rank} / ${c.pvp.rankMax ?? 14}` : '—' }}
             </td>
@@ -369,6 +379,15 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
 
 .empty p {
   margin: 0 0 10px;
+}
+
+.legacy-lines {
+  margin-bottom: 10px;
+}
+
+.legacy-line {
+  font-size: 13px;
+  margin: 0 0 4px;
 }
 
 .empty {

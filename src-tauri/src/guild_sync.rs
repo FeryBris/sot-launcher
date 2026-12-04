@@ -188,6 +188,18 @@ pub fn read_forever_characters(game_path: &Path) -> Vec<serde_json::Value> {
     characters
 }
 
+/// The key the website knows a WoW account by: its `WTF/Account/<name>`
+/// folder name, hashed, so the name itself never leaves the PC. Legacy is
+/// per WoW account (probe 2), and this is how the site tells which
+/// characters share one. Case-insensitive, like the folder on Windows.
+pub fn account_key(account: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"sot-wow-account:");
+    hasher.update(account.trim().to_uppercase().as_bytes());
+    hex::encode(hasher.finalize())[..32].to_string()
+}
+
 /// Each WoW account's quest list from SoTCharacterSync 0.6.0+
 /// (`questCatalogJson`: `{build, quests: {"<id>": "name|level|tag|category"}}`,
 /// written at logout), parsed. Shared by every character on that account, so
@@ -223,6 +235,16 @@ mod forever_tests {
         )
         .unwrap();
         game
+    }
+
+    #[test]
+    fn account_key_is_stable_case_insensitive_and_hides_the_name() {
+        let key = account_key("MyAccount");
+        assert_eq!(key, account_key("MYACCOUNT"));
+        assert_eq!(key, account_key(" myaccount "));
+        assert_ne!(key, account_key("OtherAccount"));
+        assert_eq!(key.len(), 32);
+        assert!(!key.to_lowercase().contains("myaccount"));
     }
 
     #[test]
