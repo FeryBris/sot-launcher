@@ -238,6 +238,8 @@ pub fn run() {
       commands::set_game_path_windows,
       commands::set_game_path_linux,
       commands::set_active_client,
+      commands::fetch_launcher_me,
+      commands::set_auto_upload,
       commands::detect_game_client,
       commands::set_launch_command,
       commands::set_hide_on_launch,

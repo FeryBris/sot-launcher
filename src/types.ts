@@ -45,8 +45,15 @@ export interface Settings {
   discordSignedIn: boolean
   discordUsername: string | null
   discordAvatar: string | null
-  /** Whether the paired Discord user holds officer guild rank, as of the last pairing exchange. */
+  /** Whether the paired Discord user holds officer guild rank (pairing, then GET /me). */
   isOfficer: boolean
+  /** The council and the guild master, as of the last GET /me - the Sync →
+   *  Guild roster tab is theirs; only the guild master's roster is accepted. */
+  isCouncil: boolean
+  isGuildMaster: boolean
+  /** "Upload automatically" turned off for a Sync section (missing = on). */
+  autoUploadCharactersOff: boolean
+  autoUploadRosterOff: boolean
   /** Applies to every detected WTF/Account/<name> folder, not just one —
    *  each account syncs to its own cloud slot rather than picking one as
    *  "the" account (see the Settings Backup dialog). */
@@ -520,4 +527,18 @@ export interface GuildSyncData {
    *  show which WoW account each character belongs to when a player has
    *  more than one under this install. */
   account: string
+}
+
+/** The site's latest guild roster upload (GET /me), ISO times. */
+export interface SiteGuildRoster {
+  uploadedAt: string | null
+  /** When the game read the roster (the addon's own time). */
+  readAt: string | null
+  /** The guild master character that uploaded it. */
+  uploadedBy: string | null
+}
+
+export interface LauncherMe {
+  settings: Settings
+  guildRoster: SiteGuildRoster | null
 }

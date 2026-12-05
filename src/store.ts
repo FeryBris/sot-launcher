@@ -10,6 +10,7 @@ import type {
   Manifest,
   MyLootResponse,
   Settings,
+  SiteGuildRoster,
   SyncProgress,
   WtfAccountRow,
 } from './types'
@@ -61,6 +62,14 @@ interface Store {
   guildRosterSyncing: boolean
   guildRosterSyncError: string
   guildRosterLastSyncedAt: number | null
+  /** What was last uploaded (auto or Sync now) - the Sync page says "Not
+   *  uploaded yet" while the addon's data differs from it. */
+  charactersUploadedSnapshot: string
+  rosterUploadedUpdatedAt: number
+  /** The site's latest roster upload (GET /me, refreshMe) - what council
+   *  members who aren't the guild master see on the Guild roster tab. */
+  siteRoster: SiteGuildRoster | null
+  meFetchedAt: number | null
   /** The signed-in user's own characters' loot, grouped by raid. Not
    *  polled: re-fetched when Home is opened or the window comes back, once
    *  it's older than SITE_DATA_STALE_MS (refreshStaleSiteData). */
@@ -98,6 +107,10 @@ export const store = reactive<Store>({
     discordUsername: null,
     discordAvatar: null,
     isOfficer: false,
+    isCouncil: false,
+    isGuildMaster: false,
+    autoUploadCharactersOff: false,
+    autoUploadRosterOff: false,
     wtfSyncAutoPull: false,
     wtfSyncAutoPush: false,
     wtfAccountSync: {},
@@ -128,6 +141,10 @@ export const store = reactive<Store>({
   guildRosterSyncing: false,
   guildRosterSyncError: '',
   guildRosterLastSyncedAt: null,
+  charactersUploadedSnapshot: '',
+  rosterUploadedUpdatedAt: 0,
+  siteRoster: null,
+  meFetchedAt: null,
   myLoot: null,
   myLootLoading: false,
   myLootError: '',
@@ -232,7 +249,7 @@ let lastAutoSyncAt = 0
 
 /** name:updatedAt pairs, sorted so member order never causes a spurious
  *  "changed" result — only real per-character data changes should. */
-function guildSyncSnapshot(data: typeof store.guildSyncData): string {
+export function guildSyncSnapshot(data: typeof store.guildSyncData): string {
   return data
     .map((c) => `${c.name}:${c.updatedAt}`)
     .sort()
@@ -247,6 +264,7 @@ function guildSyncSnapshot(data: typeof store.guildSyncData): string {
 async function maybeAutoSyncGuildData() {
   if (!supports('characterSync')) return
   if (!store.settings.discordSignedIn) return
+  if (store.settings.autoUploadCharactersOff) return
   if (store.guildSyncing) return
 
   const snapshot = guildSyncSnapshot(store.guildSyncData)
@@ -257,6 +275,7 @@ async function maybeAutoSyncGuildData() {
   await syncGuildDataToWeb()
   if (!store.guildSyncError) {
     lastAutoSyncSnapshot = snapshot
+    store.charactersUploadedSnapshot = snapshot
     store.guildLastSyncedAt = Date.now()
   }
 }
@@ -318,6 +337,10 @@ export async function switchClient(client: GameClient) {
   // Auto-sync bookkeeping belongs to the previous game's data.
   lastAutoSyncSnapshot = ''
   lastAutoRosterSyncedAt = 0
+  store.charactersUploadedSnapshot = ''
+  store.rosterUploadedUpdatedAt = 0
+  store.siteRoster = null
+  store.meFetchedAt = null
 
   await refreshManifest()
   void refreshAndAutoSyncGuild()
@@ -363,6 +386,7 @@ export async function init() {
   discordPairedUnlisten = await api.onDiscordPaired((s) => {
     store.settings = s
     store.discordError = ''
+    void refreshMe()
     void autoSyncGuild()
     void refreshMyLoot()
   })
@@ -390,7 +414,8 @@ export async function init() {
   })
 
   await refreshManifest()
-  void refreshAndAutoSyncGuild()
+  // Guild status first, so the roster auto-upload knows who's guild master.
+  void refreshMe().then(() => refreshAndAutoSyncGuild())
   void refreshMyLoot()
   void refreshWtfAccounts()
 
@@ -505,6 +530,11 @@ let lastAutoRosterSyncedAt = 0
  *  roster sent first is refused. */
 async function autoSyncGuild() {
   await maybeAutoSyncGuildData()
+  // The site learns who the guild master is from the character upload: ask
+  // again before giving up on a roster this PC has.
+  if (store.settings.discordSignedIn && !store.settings.isGuildMaster && (store.guildRoster?.members.length ?? 0) > 0) {
+    await refreshMe()
+  }
   await maybeAutoSyncGuildRoster()
 }
 
@@ -523,6 +553,10 @@ async function refreshAndAutoSyncGuild() {
 async function maybeAutoSyncGuildRoster() {
   if (!supports('characterSync')) return
   if (!store.settings.discordSignedIn) return
+  if (store.settings.autoUploadRosterOff) return
+  // Only the guild master's upload is accepted (the Guild roster tab says
+  // "Upload your characters first" when the site doesn't know it yet).
+  if (!store.settings.isGuildMaster) return
   if (store.guildRosterSyncing) return
   if (!store.guildRoster || store.guildRoster.members.length === 0) return
 
@@ -534,7 +568,9 @@ async function maybeAutoSyncGuildRoster() {
   await syncGuildRosterToWeb()
   if (!store.guildRosterSyncError) {
     lastAutoRosterSyncedAt = syncedUpdatedAt
+    store.rosterUploadedUpdatedAt = syncedUpdatedAt
     store.guildRosterLastSyncedAt = Date.now()
+    void refreshMe()
   }
 }
 
@@ -559,7 +595,10 @@ export async function syncCharactersNow() {
   await syncGuildDataToWeb()
   if (!store.guildSyncError) {
     lastAutoSyncSnapshot = guildSyncSnapshot(store.guildSyncData)
+    store.charactersUploadedSnapshot = lastAutoSyncSnapshot
     store.guildLastSyncedAt = Date.now()
+    // A first character upload can make this account the guild master.
+    if (!store.settings.isGuildMaster) void refreshMe()
   }
 }
 
@@ -578,8 +617,36 @@ export async function syncRosterNow() {
   await syncGuildRosterToWeb()
   if (!store.guildRosterSyncError) {
     lastAutoRosterSyncedAt = updatedAt
+    store.rosterUploadedUpdatedAt = updatedAt
     store.guildRosterLastSyncedAt = Date.now()
+    void refreshMe()
   }
+}
+
+/** Who is signed in on the site (officer, council, guild master) and its
+ *  latest roster upload. On sign-in, with the other site data once it's
+ *  stale (refreshStaleSiteData) and after uploads that may change it. A
+ *  failure keeps what was known (the next refresh tries again). */
+export async function refreshMe() {
+  if (!store.settings.discordSignedIn) {
+    store.siteRoster = null
+    return
+  }
+  try {
+    const me = await api.fetchLauncherMe()
+    store.settings = me.settings
+    store.siteRoster = me.guildRoster
+    store.meFetchedAt = Date.now()
+  } catch (e) {
+    console.warn('Failed to read guild status from the site', e)
+  }
+}
+
+/** The Sync page's "Upload automatically" switch for a section; turning it
+ *  on uploads what's waiting straight away. */
+export async function setAutoUpload(section: 'characters' | 'roster', enabled: boolean) {
+  store.settings = await api.setAutoUpload(section, enabled)
+  if (enabled) void autoSyncGuild()
 }
 
 /** Opens the guild site's Discord sign-in in the system browser; the result
@@ -596,6 +663,8 @@ export async function signInWithDiscord() {
 export async function signOutDiscord() {
   try {
     store.settings = await api.clearDiscordLogin()
+    store.siteRoster = null
+    store.meFetchedAt = null
   } catch (e) {
     store.discordError = String(e)
   }
@@ -822,6 +891,9 @@ function isStale(fetchedAt: number | null): boolean {
  */
 export function refreshStaleSiteData(page: AppPage) {
   if (!store.loaded) return
+  if (store.settings.discordSignedIn && isStale(store.meFetchedAt)) {
+    void refreshMe()
+  }
   if (page === 'home' && !store.myLootLoading && isStale(store.myLootFetchedAt)) {
     void refreshMyLoot()
   }

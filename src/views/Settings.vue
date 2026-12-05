@@ -12,6 +12,8 @@ import {
   signInWithDiscord,
   signOutDiscord,
   ENABLED_GAMES,
+  setAutoUpload,
+  supports,
 } from '../store';
 import { isWindows } from '../platform';
 import * as api from '../api';
@@ -237,6 +239,27 @@ async function onAutoLaunchChange(e: Event) {
       <label class="checkbox-row">
         <input type="checkbox" :checked="store.settings.autoLaunch" @change="onAutoLaunchChange" />
         Automatically sync and start the game when SoT Companion opens
+      </label>
+    </section>
+
+    <!-- Every automatic upload in one place (also on each Sync tab). -->
+    <section v-if="supports('characterSync')" class="field">
+      <label>Automatic uploads</label>
+      <label class="checkbox-row">
+        <input
+          type="checkbox"
+          :checked="!store.settings.autoUploadCharactersOff"
+          @change="setAutoUpload('characters', ($event.target as HTMLInputElement).checked)"
+        />
+        Upload my characters when SoTCharacterSync saves them
+      </label>
+      <label v-if="store.settings.isGuildMaster" class="checkbox-row">
+        <input
+          type="checkbox"
+          :checked="!store.settings.autoUploadRosterOff"
+          @change="setAutoUpload('roster', ($event.target as HTMLInputElement).checked)"
+        />
+        Upload the guild roster when SoTGuildSync saves it
       </label>
     </section>
 

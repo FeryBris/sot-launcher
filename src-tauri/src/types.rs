@@ -173,6 +173,20 @@ pub struct Settings {
     /// last pairing exchange — gates the Raids tab/Sync Raid action.
     #[serde(default)]
     pub is_officer: bool,
+    /// The council (the site's `view-council` permission) and the guild
+    /// master (a member character at rank 0), as of the last GET /me
+    /// (fetch_launcher_me) - the Sync → Guild roster tab is theirs.
+    #[serde(default)]
+    pub is_council: bool,
+    #[serde(default)]
+    pub is_guild_master: bool,
+    /// Automatic upload turned off for a Sync section (Characters, Guild
+    /// roster): stored as "off", so a missing value - older settings, a game
+    /// never set up - means on, the default.
+    #[serde(default)]
+    pub auto_upload_characters_off: bool,
+    #[serde(default)]
+    pub auto_upload_roster_off: bool,
     /// Applies to every detected WTF/Account/<name> folder, not just one —
     /// a single WoW install can have several (shared PC, multiple
     /// accounts), and each is synced to its own cloud slot (see
@@ -253,6 +267,14 @@ pub struct GameProfile {
     pub discord_avatar: Option<String>,
     #[serde(default)]
     pub is_officer: bool,
+    #[serde(default)]
+    pub is_council: bool,
+    #[serde(default)]
+    pub is_guild_master: bool,
+    #[serde(default)]
+    pub auto_upload_characters_off: bool,
+    #[serde(default)]
+    pub auto_upload_roster_off: bool,
 }
 
 fn default_true() -> bool {
@@ -275,6 +297,10 @@ impl Settings {
             discord_username: self.discord_username.take(),
             discord_avatar: self.discord_avatar.take(),
             is_officer: std::mem::take(&mut self.is_officer),
+            is_council: std::mem::take(&mut self.is_council),
+            is_guild_master: std::mem::take(&mut self.is_guild_master),
+            auto_upload_characters_off: std::mem::take(&mut self.auto_upload_characters_off),
+            auto_upload_roster_off: std::mem::take(&mut self.auto_upload_roster_off),
         };
         self.stored_profiles.insert(self.active_client, current);
 
@@ -287,6 +313,10 @@ impl Settings {
         self.discord_username = next.discord_username;
         self.discord_avatar = next.discord_avatar;
         self.is_officer = next.is_officer;
+        self.is_council = next.is_council;
+        self.is_guild_master = next.is_guild_master;
+        self.auto_upload_characters_off = next.auto_upload_characters_off;
+        self.auto_upload_roster_off = next.auto_upload_roster_off;
         self.active_client = to;
     }
 

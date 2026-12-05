@@ -1262,8 +1262,90 @@ pub async fn clear_discord_login(
     s.discord_username = None;
     s.discord_avatar = None;
     s.is_officer = false;
+    s.is_council = false;
+    s.is_guild_master = false;
     settings::save_settings(&app, &s)?;
     crate::debug_log::verbose(&app, "clear_discord_login", "signed out of discord");
+    Ok(s)
+}
+
+#[derive(serde::Deserialize)]
+struct MeResponse {
+    user: MeUser,
+    #[serde(rename = "guildRoster")]
+    guild_roster: Option<serde_json::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct MeUser {
+    #[serde(rename = "discordUsername")]
+    discord_username: Option<String>,
+    #[serde(rename = "discordAvatar")]
+    discord_avatar: Option<String>,
+    #[serde(rename = "isOfficer", default)]
+    is_officer: bool,
+    #[serde(rename = "isCouncil", default)]
+    is_council: bool,
+    #[serde(rename = "isGuildMaster", default)]
+    is_guild_master: bool,
+}
+
+/// What fetch_launcher_me hands the frontend: the updated settings and the
+/// site's latest guild roster upload (`uploadedAt`, `readAt`, `uploadedBy`).
+#[derive(serde::Serialize)]
+pub struct LauncherMe {
+    settings: Settings,
+    #[serde(rename = "guildRoster")]
+    guild_roster: Option<serde_json::Value>,
+}
+
+/// GET /me: who the signed-in user is on the site (officer, council, guild
+/// master) and the latest roster upload - re-read with the other site data,
+/// not only at pairing, so a promotion or a new guild master shows without
+/// signing in again.
+#[tauri::command]
+pub async fn fetch_launcher_me(app: AppHandle, state: State<'_, AppState>) -> Result<LauncherMe, String> {
+    let result = async {
+        let token = crate::keychain::get_token()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| "sign in with Discord first".to_string())?;
+        let url = format!("{}/me", crate::config::api_base_url());
+        let resp = state
+            .http
+            .get(&url)
+            .bearer_auth(token)
+            .headers(crate::config::api_headers())
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let resp = crate::api_error::ensure_ok(resp, "reading your guild status").await?;
+        let body: MeResponse = resp.json().await.map_err(|e| e.to_string())?;
+
+        let mut s = settings::load_settings(&app)?;
+        s.discord_username = body.user.discord_username.or(s.discord_username);
+        s.discord_avatar = body.user.discord_avatar.or(s.discord_avatar);
+        s.is_officer = body.user.is_officer;
+        s.is_council = body.user.is_council;
+        s.is_guild_master = body.user.is_guild_master;
+        settings::save_settings(&app, &s)?;
+        Ok(LauncherMe { settings: s, guild_roster: body.guild_roster })
+    }
+    .await;
+    crate::debug_log::log_on_err(&app, "fetch_launcher_me", result)
+}
+
+/// The Sync page's "Upload automatically" switch for a section
+/// ("characters" or "roster"), saved for the active game.
+#[tauri::command]
+pub fn set_auto_upload(app: AppHandle, section: String, enabled: bool) -> Result<Settings, String> {
+    let mut s = settings::load_settings(&app)?;
+    match section.as_str() {
+        "characters" => s.auto_upload_characters_off = !enabled,
+        "roster" => s.auto_upload_roster_off = !enabled,
+        other => return Err(format!("unknown sync section: {other}")),
+    }
+    settings::save_settings(&app, &s)?;
     Ok(s)
 }
 

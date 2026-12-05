@@ -4,6 +4,9 @@ import {
   GAME_NAMES,
   askToSignIn,
   goTo,
+  guildSyncSnapshot,
+  refreshMe,
+  setAutoUpload,
   sotAddonStatus,
   store,
   syncCharactersNow,
@@ -20,18 +23,25 @@ import { legacyByAccount } from '../legacy';
 
 type SyncTab = 'characters' | 'roster';
 
-// A tab only for an addon this PC actually has (installed, or data it has
-// already saved): SoTGuildSync is the guild master's, so most members never
-// see the roster tab.
+// Characters: for an addon this PC actually has (installed, or data it has
+// already saved).
 const hasCharacterAddon = computed(
   () => sotAddonStatus('SoTCharacterSync') === 'installed' || store.guildSyncData.length > 0
 );
-const hasRosterAddon = computed(
-  () => sotAddonStatus('SoTGuildSync') === 'installed' || (store.guildRoster?.members.length ?? 0) > 0
+const hasLocalRoster = computed(() => (store.guildRoster?.members.length ?? 0) > 0);
+const hasRosterAddon = computed(() => sotAddonStatus('SoTGuildSync') === 'installed' || hasLocalRoster.value);
+// Guild roster: the council's (the site says who, GET /me). The guild master
+// uploads it; other council members see its state on the site. A PC with a
+// roster saved also gets it, so a guild master the site doesn't know yet
+// learns why nothing is uploaded.
+const hasRosterTab = computed(
+  () =>
+    store.settings.discordSignedIn &&
+    (store.settings.isCouncil || store.settings.isGuildMaster || hasLocalRoster.value)
 );
 const visibleTabs = computed<SyncTab[]>(() => [
   ...(hasCharacterAddon.value ? (['characters'] as const) : []),
-  ...(hasRosterAddon.value ? (['roster'] as const) : []),
+  ...(hasRosterTab.value ? (['roster'] as const) : []),
 ]);
 
 const selectedTab = ref<SyncTab>('characters');
@@ -73,6 +83,23 @@ const accountLegacies = computed(() => (isForever.value ? legacyByAccount(store.
 
 const roster = computed(() => store.guildRoster);
 const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnline).length ?? 0);
+
+// "Upload automatically" off: what the addon saved and isn't on the site yet.
+const charactersPendingSince = computed(() => {
+  if (!store.guildSyncData.length) return null;
+  if (guildSyncSnapshot(store.guildSyncData) === store.charactersUploadedSnapshot) return null;
+  return Math.max(...store.guildSyncData.map((c) => c.updatedAt ?? 0)) || null;
+});
+const rosterPendingSince = computed(() =>
+  hasLocalRoster.value && roster.value!.updatedAt !== store.rosterUploadedUpdatedAt
+    ? roster.value!.updatedAt || null
+    : null
+);
+
+/** ISO time from the site, as "5 min ago". */
+function isoAgo(iso: string | null | undefined): string {
+  return iso ? ago(Date.parse(iso)) : 'unknown';
+}
 </script>
 
 <template>
@@ -94,9 +121,15 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
         </p>
         <h3>Guild roster (SoTGuildSync)</h3>
         <p>
-          Only the guild master's roster is uploaded; the website accepts it from them alone, so
-          most members don't have this tab. Raid roles and talent trees come from members' public
-          notes ("tank", "heal", "prot", "resto", …).
+          The council's tab. Only the guild master's roster is uploaded - the website accepts it
+          from them alone, and knows who that is from their character upload. Other council
+          members see when the roster last reached the website. Raid roles and talent trees come
+          from members' public notes ("tank", "heal", "prot", "resto", …).
+        </p>
+        <h3>Upload automatically</h3>
+        <p>
+          On by default for each tab. Turned off, nothing is uploaded on its own: the tab shows
+          what's waiting, and <strong>Sync now</strong> sends it.
         </p>
         <h3>Sync logs</h3>
         <p>Every upload attempt, including the ones that failed and why.</p>
@@ -139,7 +172,7 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
         <span class="tab-addon">SoTCharacterSync</span>
       </button>
       <button
-        v-if="hasRosterAddon"
+        v-if="hasRosterTab"
         class="tab"
         :class="{ active: tab === 'roster' }"
         role="tab"
@@ -170,6 +203,17 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
         </button>
       </div>
       <p v-if="store.guildSyncError" class="hint error">{{ store.guildSyncError }}</p>
+      <label class="checkbox-row">
+        <input
+          type="checkbox"
+          :checked="!store.settings.autoUploadCharactersOff"
+          @change="setAutoUpload('characters', ($event.target as HTMLInputElement).checked)"
+        />
+        Upload automatically when the addon saves
+      </label>
+      <p v-if="store.settings.autoUploadCharactersOff && charactersPendingSince" class="hint">
+        Not uploaded yet: changed {{ savedAgo(charactersPendingSince) }}.
+      </p>
 
       <p v-if="!characters.length" class="empty">
         No character data yet — log in to a guild character with SoTCharacterSync enabled. Each
@@ -218,51 +262,108 @@ const rosterOnline = computed(() => roster.value?.members.filter((m) => m.isOnli
       </table>
     </div>
 
-    <!-- Guild roster: SoTGuildSync -->
+    <!-- Guild roster: SoTGuildSync. The guild master uploads it; other council
+         members see its state on the site. -->
     <div v-else-if="tab === 'roster'" class="tab-panel">
-      <div class="status">
-        <span v-if="store.guildRosterSyncing" class="state busy">Uploading…</span>
-        <span v-else-if="store.guildRosterSyncError" class="state failed">Upload failed</span>
-        <span v-else-if="store.guildRosterLastSyncedAt" class="state done">Uploaded</span>
-        <span v-else class="state idle">Waiting</span>
-        <!-- No roster on this PC: only the guild master's client saves one,
-             so for everyone else there's nothing to do here. -->
-        <span v-if="!roster || !roster.members.length" class="detail">
-          Waiting for the guild master's upload
-        </span>
-        <span v-else class="detail">
-          {{ roster.members.length }} member(s) · last upload
-          {{ ago(store.guildRosterLastSyncedAt) }}
-        </span>
-        <button
-          :disabled="store.guildRosterSyncing"
-          class="btn sync-btn"
-          @click="withSignIn('Sign in with Discord to upload the guild roster.', syncRosterNow)"
-        >
-          {{
-            !roster || !roster.members.length
-              ? 'Check again'
-              : store.guildRosterSyncError
-                ? 'Retry'
-                : 'Sync now'
-          }}
-        </button>
-      </div>
-      <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
-      <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
+      <!-- The guild master: uploads the roster this PC saved. -->
+      <template v-if="store.settings.isGuildMaster">
+        <div v-if="!hasRosterAddon" class="empty">
+          <p>
+            SoTGuildSync isn't installed in your {{ gameName }} folder. It saves the guild roster on
+            the guild master's client, and SoT Companion uploads it from there.
+          </p>
+          <button class="btn accent" @click="goTo('addons')">Install SoTGuildSync</button>
+        </div>
+        <template v-else>
+          <div class="status">
+            <span v-if="store.guildRosterSyncing" class="state busy">Uploading…</span>
+            <span v-else-if="store.guildRosterSyncError" class="state failed">Upload failed</span>
+            <span v-else-if="store.guildRosterLastSyncedAt" class="state done">Uploaded</span>
+            <span v-else class="state idle">Waiting</span>
+            <span v-if="!hasLocalRoster" class="detail">No roster saved yet</span>
+            <span v-else class="detail">
+              {{ roster!.members.length }} member(s) · last upload
+              {{ ago(store.guildRosterLastSyncedAt) }}
+            </span>
+            <button
+              :disabled="store.guildRosterSyncing"
+              class="btn sync-btn"
+              @click="withSignIn('Sign in with Discord to upload the guild roster.', syncRosterNow)"
+            >
+              {{ !hasLocalRoster ? 'Check again' : store.guildRosterSyncError ? 'Retry' : 'Sync now' }}
+            </button>
+          </div>
+          <p v-if="store.guildRosterSyncError" class="hint error">{{ store.guildRosterSyncError }}</p>
+          <p v-else-if="store.guildRosterReadError" class="hint error">{{ store.guildRosterReadError }}</p>
+          <label class="checkbox-row">
+            <input
+              type="checkbox"
+              :checked="!store.settings.autoUploadRosterOff"
+              @change="setAutoUpload('roster', ($event.target as HTMLInputElement).checked)"
+            />
+            Upload automatically when the addon saves
+          </label>
+          <p v-if="store.settings.autoUploadRosterOff && rosterPendingSince" class="hint">
+            Not uploaded yet: changed {{ savedAgo(rosterPendingSince) }}.
+          </p>
 
-      <p v-if="!roster || !roster.members.length" class="empty">
-        No guild roster yet. SoTGuildSync saves the roster only on the guild master's client — log in
-        as the guild master with the addon enabled.
-      </p>
-      <dl v-else class="facts">
-        <dt>Guild</dt>
-        <dd>{{ roster.guildName ?? '—' }}<span v-if="roster.realm" class="dim"> · {{ roster.realm }}</span></dd>
-        <dt>Members</dt>
-        <dd>{{ roster.members.length }} <span class="dim">({{ rosterOnline }} online when saved)</span></dd>
-        <dt>Saved by the addon</dt>
-        <dd>{{ savedAgo(roster.updatedAt) }}</dd>
-      </dl>
+          <p v-if="!hasLocalRoster" class="empty">
+            No guild roster yet. Log in as the guild master with SoTGuildSync enabled - it saves the
+            roster, and it's uploaded from here.
+          </p>
+          <dl v-else class="facts">
+            <dt>Guild</dt>
+            <dd>{{ roster!.guildName ?? '—' }}<span v-if="roster!.realm" class="dim"> · {{ roster!.realm }}</span></dd>
+            <dt>Members</dt>
+            <dd>{{ roster!.members.length }} <span class="dim">({{ rosterOnline }} online when saved)</span></dd>
+            <dt>Saved by the addon</dt>
+            <dd>{{ savedAgo(roster!.updatedAt) }}</dd>
+          </dl>
+        </template>
+      </template>
+
+      <!-- A roster on this PC, but the site doesn't know this account as the
+           guild master: it learns that from the character upload. -->
+      <template v-else-if="hasLocalRoster">
+        <p class="hint error">
+          The website only accepts the roster from the guild master, and it doesn't know this
+          account is the guild master yet. Upload your characters first - the guild master's
+          character tells it.
+        </p>
+        <div class="row">
+          <button
+            class="btn accent"
+            :disabled="store.guildSyncing"
+            @click="withSignIn('Sign in with Discord to upload your characters.', syncCharactersNow)"
+          >
+            Upload characters
+          </button>
+        </div>
+      </template>
+
+      <!-- Other council members: the roster's state on the site. -->
+      <template v-else>
+        <div class="status">
+          <span v-if="store.siteRoster?.uploadedAt" class="state done">On the website</span>
+          <span v-else class="state idle">Not uploaded yet</span>
+          <span class="detail">
+            <template v-if="store.siteRoster?.uploadedAt">
+              Uploaded by the guild master<template v-if="store.siteRoster.uploadedBy">
+                ({{ store.siteRoster.uploadedBy }})</template>
+              {{ isoAgo(store.siteRoster.uploadedAt) }}
+            </template>
+            <template v-else>The guild master hasn't uploaded the roster yet</template>
+          </span>
+          <button class="btn sync-btn" @click="refreshMe">Check again</button>
+        </div>
+        <p v-if="store.siteRoster?.readAt" class="hint">
+          Read in the game {{ isoAgo(store.siteRoster.readAt) }}. Only the guild master uploads the
+          roster; nothing to do here.
+        </p>
+        <div v-if="!hasRosterAddon" class="row">
+          <button class="btn" @click="goTo('addons')">Install SoTGuildSync</button>
+        </div>
+      </template>
     </div>
 
     <section class="field history">

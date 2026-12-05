@@ -12,6 +12,7 @@ import type {
   LutrisGame,
   Manifest,
   MyLootResponse,
+  LauncherMe,
   Settings,
   SyncableCombatLogSession,
   SyncableRaid,
@@ -31,6 +32,17 @@ export function setGamePathWindows(path: string): Promise<Settings> {
 
 export function setGamePathLinux(path: string): Promise<Settings> {
   return invoke('set_game_path_linux', { path })
+}
+
+/** Who is signed in on the site (officer, council, guild master) and its
+ *  latest roster upload; the returned settings carry the updated flags. */
+export function fetchLauncherMe(): Promise<LauncherMe> {
+  return invoke('fetch_launcher_me')
+}
+
+/** The Sync page's "Upload automatically" switch for a section. */
+export function setAutoUpload(section: 'characters' | 'roster', enabled: boolean): Promise<Settings> {
+  return invoke('set_auto_upload', { section, enabled })
 }
 
 /** Switches the whole launcher to the other game - see Settings.activeClient. */
