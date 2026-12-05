@@ -1320,7 +1320,12 @@ pub async fn fetch_launcher_me(app: AppHandle, state: State<'_, AppState>) -> Re
             .await
             .map_err(|e| e.to_string())?;
         let resp = crate::api_error::ensure_ok(resp, "reading your guild status").await?;
-        let body: MeResponse = resp.json().await.map_err(|e| e.to_string())?;
+        // A site from before GET /me answers its catch-all page instead
+        // (200, not JSON): say so rather than "error decoding response body".
+        let body: MeResponse = resp
+            .json()
+            .await
+            .map_err(|_| "the website doesn't offer the guild status yet (it needs an update)".to_string())?;
 
         let mut s = settings::load_settings(&app)?;
         s.discord_username = body.user.discord_username.or(s.discord_username);

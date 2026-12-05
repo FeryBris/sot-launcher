@@ -70,6 +70,10 @@ interface Store {
    *  members who aren't the guild master see on the Guild roster tab. */
   siteRoster: SiteGuildRoster | null
   meFetchedAt: number | null
+  /** GET /me answered this session. Until it has (an older site, offline),
+   *  the roster works as before: a PC with a saved roster uploads it and the
+   *  site decides. */
+  meKnown: boolean
   /** The signed-in user's own characters' loot, grouped by raid. Not
    *  polled: re-fetched when Home is opened or the window comes back, once
    *  it's older than SITE_DATA_STALE_MS (refreshStaleSiteData). */
@@ -145,6 +149,7 @@ export const store = reactive<Store>({
   rosterUploadedUpdatedAt: 0,
   siteRoster: null,
   meFetchedAt: null,
+  meKnown: false,
   myLoot: null,
   myLootLoading: false,
   myLootError: '',
@@ -341,6 +346,7 @@ export async function switchClient(client: GameClient) {
   store.rosterUploadedUpdatedAt = 0
   store.siteRoster = null
   store.meFetchedAt = null
+  store.meKnown = false
 
   await refreshManifest()
   void refreshAndAutoSyncGuild()
@@ -532,8 +538,8 @@ async function autoSyncGuild() {
   await maybeAutoSyncGuildData()
   // The site learns who the guild master is from the character upload: ask
   // again before giving up on a roster this PC has.
-  if (store.settings.discordSignedIn && !store.settings.isGuildMaster && (store.guildRoster?.members.length ?? 0) > 0) {
-    await refreshMe()
+  if (store.settings.discordSignedIn && store.meKnown && !store.settings.isGuildMaster && (store.guildRoster?.members.length ?? 0) > 0) {
+    await refreshMe(true)
   }
   await maybeAutoSyncGuildRoster()
 }
@@ -556,7 +562,7 @@ async function maybeAutoSyncGuildRoster() {
   if (store.settings.autoUploadRosterOff) return
   // Only the guild master's upload is accepted (the Guild roster tab says
   // "Upload your characters first" when the site doesn't know it yet).
-  if (!store.settings.isGuildMaster) return
+  if (!isRosterUploader()) return
   if (store.guildRosterSyncing) return
   if (!store.guildRoster || store.guildRoster.members.length === 0) return
 
@@ -627,19 +633,42 @@ export async function syncRosterNow() {
  *  latest roster upload. On sign-in, with the other site data once it's
  *  stale (refreshStaleSiteData) and after uploads that may change it. A
  *  failure keeps what was known (the next refresh tries again). */
-export async function refreshMe() {
+let meRequest: Promise<void> | null = null
+let meFailedAt = 0
+
+export function refreshMe(force = false): Promise<void> {
   if (!store.settings.discordSignedIn) {
     store.siteRoster = null
-    return
+    return Promise.resolve()
   }
-  try {
-    const me = await api.fetchLauncherMe()
-    store.settings = me.settings
-    store.siteRoster = me.guildRoster
-    store.meFetchedAt = Date.now()
-  } catch (e) {
-    console.warn('Failed to read guild status from the site', e)
-  }
+  // One request at a time - sign-in, auto-sync and page refreshes often ask
+  // at once. After a failure, wait as long as for stale data before the next
+  // try (an older site without GET /me would otherwise be asked constantly).
+  if (meRequest) return meRequest
+  if (!force && meFailedAt && Date.now() - meFailedAt < SITE_DATA_STALE_MS) return Promise.resolve()
+
+  meRequest = (async () => {
+    try {
+      const me = await api.fetchLauncherMe()
+      store.settings = me.settings
+      store.siteRoster = me.guildRoster
+      store.meFetchedAt = Date.now()
+      store.meKnown = true
+      meFailedAt = 0
+    } catch (e) {
+      meFailedAt = Date.now()
+      console.warn('Failed to read guild status from the site', e)
+    } finally {
+      meRequest = null
+    }
+  })()
+  return meRequest
+}
+
+/** Whether this PC uploads the guild roster: the guild master's (GET /me),
+ *  or - before the site has answered - any PC with a roster saved, as before. */
+export function isRosterUploader(): boolean {
+  return store.settings.isGuildMaster || (!store.meKnown && (store.guildRoster?.members.length ?? 0) > 0)
 }
 
 /** The Sync page's "Upload automatically" switch for a section; turning it
@@ -665,6 +694,7 @@ export async function signOutDiscord() {
     store.settings = await api.clearDiscordLogin()
     store.siteRoster = null
     store.meFetchedAt = null
+    store.meKnown = false
   } catch (e) {
     store.discordError = String(e)
   }

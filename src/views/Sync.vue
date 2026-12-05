@@ -5,6 +5,7 @@ import {
   askToSignIn,
   goTo,
   guildSyncSnapshot,
+  isRosterUploader,
   refreshMe,
   setAutoUpload,
   sotAddonStatus,
@@ -266,7 +267,7 @@ function isoAgo(iso: string | null | undefined): string {
          members see its state on the site. -->
     <div v-else-if="tab === 'roster'" class="tab-panel">
       <!-- The guild master: uploads the roster this PC saved. -->
-      <template v-if="store.settings.isGuildMaster">
+      <template v-if="isRosterUploader()">
         <div v-if="!hasRosterAddon" class="empty">
           <p>
             SoTGuildSync isn't installed in your {{ gameName }} folder. It saves the guild roster on
@@ -354,7 +355,7 @@ function isoAgo(iso: string | null | undefined): string {
             </template>
             <template v-else>The guild master hasn't uploaded the roster yet</template>
           </span>
-          <button class="btn sync-btn" @click="refreshMe">Check again</button>
+          <button class="btn sync-btn" @click="refreshMe(true)">Check again</button>
         </div>
         <p v-if="store.siteRoster?.readAt" class="hint">
           Read in the game {{ isoAgo(store.siteRoster.readAt) }}. Only the guild master uploads the

@@ -12,6 +12,7 @@ import {
   signInWithDiscord,
   signOutDiscord,
   ENABLED_GAMES,
+  isRosterUploader,
   setAutoUpload,
   supports,
 } from '../store';
@@ -253,7 +254,7 @@ async function onAutoLaunchChange(e: Event) {
         />
         Upload my characters when SoTCharacterSync saves them
       </label>
-      <label v-if="store.settings.isGuildMaster" class="checkbox-row">
+      <label v-if="isRosterUploader()" class="checkbox-row">
         <input
           type="checkbox"
           :checked="!store.settings.autoUploadRosterOff"
