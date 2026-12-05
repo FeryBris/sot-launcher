@@ -1127,6 +1127,86 @@ async fn sync_raid_to_web_inner(
     Ok(())
 }
 
+/// SoTEPGP's saved export (when, by whom, how many rows) for the Raids view.
+/// None when the addon isn't installed or hasn't saved yet.
+#[tauri::command]
+pub fn get_epgp_export(app: AppHandle) -> Result<Option<crate::epgp_sync::EpgpExport>, String> {
+    let s = settings::load_settings(&app)?;
+    let game_path = s
+        .game_path()
+        .ok_or_else(|| "no game folder configured".to_string())?;
+    crate::epgp_sync::read_epgp_export(Path::new(&game_path))
+}
+
+#[derive(serde::Serialize)]
+struct SyncEpgpPayload<'a> {
+    #[serde(rename = "epgpJson")]
+    epgp_json: &'a str,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpgpSyncResult {
+    pub received: u64,
+    pub created: u64,
+}
+
+/// Uploads SoTEPGP's whole ledger; the website stores only rows it lacks
+/// (EpgpImport), so uploading again is harmless. Officers only, server-side.
+#[tauri::command]
+pub async fn sync_epgp_to_web(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<EpgpSyncResult, String> {
+    let result = sync_epgp_to_web_inner(&app, &state).await;
+
+    crate::sync_log::append_sync_log(
+        &app,
+        crate::types::SyncLogEntry {
+            at: crate::sync_log::now_ms(),
+            kind: "epgp".to_string(),
+            success: result.is_ok(),
+            error: result.as_ref().err().cloned(),
+            raid_id: None,
+            session_id: None,
+            client: None,
+        },
+    );
+    crate::debug_log::log_on_err(&app, "sync_epgp_to_web", result)
+}
+
+async fn sync_epgp_to_web_inner(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+) -> Result<EpgpSyncResult, String> {
+    let s = settings::load_settings(app)?;
+    let game_path = s
+        .game_path()
+        .ok_or_else(|| "no game folder configured".to_string())?;
+    let token = crate::keychain::get_token()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| "sign in with Discord first".to_string())?;
+
+    let export = crate::epgp_sync::read_epgp_export(Path::new(&game_path))?
+        .ok_or_else(|| "no EPGP export yet — log out or /reload in game with SoTEPGP".to_string())?;
+
+    let url = format!("{}/epgp/sync", crate::config::api_base_url());
+    let resp = state
+        .http
+        .post(&url)
+        .bearer_auth(token)
+        .headers(crate::config::api_headers())
+        .header("Accept", "application/json")
+        .json(&SyncEpgpPayload {
+            epgp_json: &export.json,
+        })
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let resp = crate::api_error::ensure_ok(resp, "uploading EPGP").await?;
+    resp.json::<EpgpSyncResult>().await.map_err(|e| e.to_string())
+}
+
 /// Fetches the signed-in user's own characters' loot, grouped by raid, for
 /// the "My Loot" tab. Relayed as raw JSON rather than a typed struct —
 /// unlike the addon-file readers, this data never gets inspected or

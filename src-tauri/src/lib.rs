@@ -11,6 +11,7 @@ mod ignored_combat_sessions;
 mod ignored_raids;
 mod keychain;
 mod raid_loot_sync;
+mod epgp_sync;
 mod settings;
 mod steam_launch;
 mod sync;
@@ -271,6 +272,8 @@ pub fn run() {
       commands::log_client_event,
       commands::get_captured_raids,
       commands::sync_raid_to_web,
+      commands::get_epgp_export,
+      commands::sync_epgp_to_web,
       commands::set_raid_ignored,
       commands::get_my_loot,
       commands::get_wtf_accounts,

@@ -5,6 +5,8 @@ import type {
   CombatLogSession,
   CombinedSyncResult,
   DebugLogEntry,
+  EpgpExport,
+  EpgpSyncResult,
   GameClient,
   GuildRosterData,
   SyncedCharacter,
@@ -175,6 +177,18 @@ export function getCapturedRaids(): Promise<SyncableRaid[]> {
  *  server-side) — officer-gated server-side regardless of what this UI shows. */
 export function syncRaidToWeb(raidId: string, isMain: boolean): Promise<void> {
   return invoke('sync_raid_to_web', { raidId, isMain })
+}
+
+/** SoTEPGP's saved export (when, by whom, how many rows); null before the
+ *  addon has saved one. */
+export function getEpgpExport(): Promise<EpgpExport | null> {
+  return invoke('get_epgp_export')
+}
+
+/** Uploads SoTEPGP's whole ledger; the website keeps only the rows it lacks.
+ *  Officer-gated server-side. */
+export function syncEpgpToWeb(): Promise<EpgpSyncResult> {
+  return invoke('sync_epgp_to_web')
 }
 
 /** Local-only — hides (or restores) a captured raid in the Raids tab,

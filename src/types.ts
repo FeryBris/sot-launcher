@@ -542,3 +542,15 @@ export interface LauncherMe {
   settings: Settings
   guildRoster: SiteGuildRoster | null
 }
+
+/** SoTEPGP's export as SoT Companion found it (get_epgp_export). */
+export interface EpgpExport {
+  exportedAt: number
+  exportedBy: string | null
+  entries: number
+}
+
+export interface EpgpSyncResult {
+  received: number
+  created: number
+}

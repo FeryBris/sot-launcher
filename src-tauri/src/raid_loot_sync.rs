@@ -111,12 +111,20 @@ fn extract_raid_entries(raids_block: &str) -> Vec<(String, String)> {
     entries
 }
 
-/// Reads every raid the SoTRaidLootSync addon has captured for this WoW
+/// The addons that save raids in this shape: SoTRaid (Forever, records the
+/// raid itself) and SoTRaidLootSync (WotLK, from HeadCount). A game folder
+/// has one of them.
+const RAID_ADDON_FILES: [&str; 2] = ["SoTRaid.lua", "SoTRaidLootSync.lua"];
+
+/// Reads every raid SoTRaid / SoTRaidLootSync has captured for this WoW
 /// install. Empty (not an error) covers both "addon not installed" and
 /// "nothing captured yet" — neither is a failure state for the caller,
 /// which just wants to know what's available to sync.
 pub fn read_captured_raids(game_path: &Path) -> Result<Vec<CapturedRaid>, String> {
-    let Some(path) = find_saved_variables_file(game_path, "SoTRaidLootSync.lua") else {
+    let Some(path) = RAID_ADDON_FILES
+        .iter()
+        .find_map(|file| find_saved_variables_file(game_path, file))
+    else {
         return Ok(Vec::new());
     };
 
