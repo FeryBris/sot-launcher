@@ -102,7 +102,7 @@ export const store = reactive<Store>({
     wtfSyncAutoPush: false,
     wtfAccountSync: {},
     verboseLogging: false,
-    activeClient: 'wotlk',
+    activeClient: 'forever',
     storedProfiles: {},
     clientChosen: false,
   },
@@ -273,6 +273,12 @@ export const CLIENT_FEATURES = {
 } as const satisfies Record<GameClient, Record<string, boolean>>
 
 export type ClientFeature = keyof (typeof CLIENT_FEATURES)['wotlk']
+
+/** The games the app offers (owner, 2026-12-05: WotLK hidden for now - its
+ *  code stays for the merge of both games into one site). Rust's
+ *  config::WOTLK_ENABLED matches it: it moves a WotLK setup to Forever and
+ *  refuses switching back. One game = no game switch and no first-open picker. */
+export const ENABLED_GAMES: GameClient[] = ['forever']
 
 export const GAME_NAMES: Record<GameClient, string> = {
   wotlk: 'WotLK',

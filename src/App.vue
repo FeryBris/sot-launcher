@@ -14,6 +14,7 @@ import SignInDialog from './components/SignInDialog.vue';
 import GamePicker from './components/GamePicker.vue';
 import logo from './assets/logo.png';
 import {
+  ENABLED_GAMES,
   GAME_NAMES,
   init as initStore,
   navigation,
@@ -26,7 +27,6 @@ import {
   supports,
   switchClient,
 } from './store';
-import type { GameClient } from './types';
 import { onTrayPlay, onTrayUpdateClicked, setTrayUpdateAvailable } from './api';
 import { availableUpdate, checkUpdate, initUpdater, installUpdate, updater } from './updater';
 
@@ -74,7 +74,7 @@ watch(
   { immediate: true }
 );
 
-const GAMES: GameClient[] = ['wotlk', 'forever'];
+const GAMES = ENABLED_GAMES;
 
 /** Which tabs exist for the active game (CLIENT_FEATURES in store.ts);
  *  Raids additionally needs officer rank. */
@@ -170,7 +170,7 @@ onUnmounted(() => {
         <div class="version">v{{ appVersion }}</div>
       </div>
 
-      <div class="game-switch" role="tablist" aria-label="Game">
+      <div v-if="GAMES.length > 1" class="game-switch" role="tablist" aria-label="Game">
         <button
           v-for="game in GAMES"
           :key="game"
@@ -290,7 +290,7 @@ onUnmounted(() => {
     </main>
   </div>
   <PlayBar />
-  <GamePicker v-if="store.loaded && !store.settings.clientChosen" />
+  <GamePicker v-if="store.loaded && !store.settings.clientChosen && GAMES.length > 1" />
   <ConfirmDialog />
   <SignInDialog />
 </template>

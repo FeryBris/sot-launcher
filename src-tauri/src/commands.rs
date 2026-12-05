@@ -358,6 +358,9 @@ pub fn restart_watchers(app: &AppHandle, s: &Settings) {
 /// re-points the watchers at that game's folder.
 #[tauri::command]
 pub fn set_active_client(app: AppHandle, client: GameClient) -> Result<Settings, String> {
+    if client == GameClient::Wotlk && !crate::config::WOTLK_ENABLED {
+        return Err("WotLK is turned off in this version of SoT Companion.".to_string());
+    }
     let mut s = settings::load_settings(&app)?;
     s.switch_client(client);
     // Picking a game on the first-open picker comes through here too, even

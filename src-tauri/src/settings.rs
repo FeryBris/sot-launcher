@@ -19,13 +19,22 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
     let path = settings_path(app)?;
     if !path.exists() {
-        crate::config::set_active_client(crate::types::GameClient::Wotlk);
+        // WotLK hidden (config::WOTLK_ENABLED): a new install is Forever,
+        // with nothing to choose on the first-open picker.
+        let client = if crate::config::WOTLK_ENABLED {
+            crate::types::GameClient::Wotlk
+        } else {
+            crate::types::GameClient::Forever
+        };
+        crate::config::set_active_client(client);
         // Settings::default() alone gives these bools' plain false default
         // — override for brand-new installs; existing settings.json files
         // keep whatever the player already chose.
         return Ok(Settings {
             hide_on_launch: true,
             close_to_tray: true,
+            active_client: client,
+            client_chosen: !crate::config::WOTLK_ENABLED,
             discord_signed_in: crate::keychain::get_token().is_some(),
             ..Settings::default()
         });
@@ -54,6 +63,17 @@ pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
                 }
             }
         }
+    }
+
+    // WotLK hidden (config::WOTLK_ENABLED): a WotLK setup moves over to
+    // Forever, with the same per-game swap the game switch did, and stays
+    // there. Its WotLK settings are kept in stored_profiles for later.
+    if !crate::config::WOTLK_ENABLED
+        && (settings.active_client == crate::types::GameClient::Wotlk || !settings.client_chosen)
+    {
+        settings.switch_client(crate::types::GameClient::Forever);
+        settings.client_chosen = true;
+        save_settings(app, &settings)?;
     }
 
     settings.discord_signed_in = crate::keychain::get_token().is_some();

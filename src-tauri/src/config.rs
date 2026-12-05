@@ -27,6 +27,13 @@ const API_BASE_URL: &str = env!("SOT_API_BASE_URL");
 const API_KEY_FOREVER: Option<&str> = option_env!("SOT_API_KEY_FOREVER");
 const API_BASE_URL_FOREVER: Option<&str> = option_env!("SOT_API_BASE_URL_FOREVER");
 
+/// WotLK hidden for now (owner, 2026-12-05): the app runs as Forever only -
+/// settings::load_settings moves a WotLK setup over to Forever, and
+/// set_active_client refuses WotLK. The WotLK code stays for the merge of
+/// both games into one site (web docs/TODO.md); true brings it back, with
+/// ENABLED_GAMES in src/store.ts.
+pub const WOTLK_ENABLED: bool = false;
+
 static FOREVER_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn set_active_client(client: GameClient) {

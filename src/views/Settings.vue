@@ -11,6 +11,7 @@ import {
   saveLaunchCommand,
   signInWithDiscord,
   signOutDiscord,
+  ENABLED_GAMES,
 } from '../store';
 import { isWindows } from '../platform';
 import * as api from '../api';
@@ -122,15 +123,17 @@ async function onAutoLaunchChange(e: Event) {
         <h3>Game folder</h3>
         <p>
           The {{ gameName }} folder that contains <code>Wow.exe</code>; SoT addons install into its
-          <code>Interface/AddOns</code>. Each game has its own folder: switch games at the top of
-          the sidebar.
+          <code>Interface/AddOns</code>.<template v-if="ENABLED_GAMES.length > 1"> Each game has
+          its own folder: switch games at the top of the sidebar.</template>
         </p>
         <ul>
           <li>
             Forever on Windows: the <code>_forever_</code> folder inside your Battle.net install,
             usually <code>C:\Program Files (x86)\World of Warcraft\_forever_</code>.
           </li>
-          <li>WotLK on Windows: usually <code>C:\Program Files (x86)\World of Warcraft</code>.</li>
+          <li v-if="ENABLED_GAMES.includes('wotlk')">
+            WotLK on Windows: usually <code>C:\Program Files (x86)\World of Warcraft</code>.
+          </li>
           <li>
             Linux: the folder inside your Wine prefix or Lutris install, e.g.
             <code>~/Games/world-of-warcraft/drive_c/Program Files (x86)/World of Warcraft</code>.
