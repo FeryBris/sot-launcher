@@ -1,4 +1,5 @@
 use crate::guild_sync::{extract_json_string, find_saved_variables_file};
+use crate::saved_vars::{find_balanced_block, sot_part, top_level_table, SOT_FILE};
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -16,45 +17,6 @@ pub struct CapturedRaid {
     pub captured_at: i64,
     pub raid_json: String,
     pub loot_json: Option<String>,
-}
-
-/// Given text starting right after an opening `{` (i.e. already at depth
-/// 1), finds the matching closing `}` and returns everything before it.
-/// String-aware: raidJson/lootJson are themselves JSON text embedded as
-/// Lua string values, so the raw file is full of literal `{`/`}`
-/// characters that belong to an embedded string, not real Lua table
-/// nesting — those must be skipped rather than counted.
-fn find_balanced_block(text: &str) -> Option<&str> {
-    let bytes = text.as_bytes();
-    let mut depth: i32 = 1;
-    let mut in_string = false;
-    let mut i = 0;
-
-    while i < bytes.len() {
-        let c = bytes[i];
-        if in_string {
-            if c == b'\\' {
-                i += 1; // skip whatever's escaped, don't inspect it
-            } else if c == b'"' {
-                in_string = false;
-            }
-        } else {
-            match c {
-                b'"' => in_string = true,
-                b'{' => depth += 1,
-                b'}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(&text[..i]);
-                    }
-                }
-                _ => {}
-            }
-        }
-        i += 1;
-    }
-
-    None
 }
 
 /// Finds the `{ ... }` table value assigned to `["key"]` and returns its
@@ -111,28 +73,41 @@ fn extract_raid_entries(raids_block: &str) -> Vec<(String, String)> {
     entries
 }
 
-/// The addons that save raids in this shape: SoTRaid (Forever, records the
-/// raid itself) and SoTRaidLootSync (WotLK, from HeadCount). A game folder
-/// has one of them.
+/// The older addons that save raids in this shape: SoTRaid (Forever before
+/// SoT 1.0, records the raid itself) and SoTRaidLootSync (WotLK, from
+/// HeadCount). SoT 1.0+ keeps them in SoT.lua's `raid` part (read first).
 const RAID_ADDON_FILES: [&str; 2] = ["SoTRaid.lua", "SoTRaidLootSync.lua"];
+
+/// SoT.lua's `raid.raids` table text, when SoT has saved any.
+fn read_sot_raids_block(game_path: &Path) -> Option<String> {
+    let path = find_saved_variables_file(game_path, SOT_FILE)?;
+    let raw = fs::read_to_string(&path).ok()?;
+    let raid = sot_part(&raw, "raid")?;
+    top_level_table(raid, "raids").map(str::to_string)
+}
 
 /// Reads every raid SoTRaid / SoTRaidLootSync has captured for this WoW
 /// install. Empty (not an error) covers both "addon not installed" and
 /// "nothing captured yet" — neither is a failure state for the caller,
 /// which just wants to know what's available to sync.
 pub fn read_captured_raids(game_path: &Path) -> Result<Vec<CapturedRaid>, String> {
-    let Some(path) = RAID_ADDON_FILES
-        .iter()
-        .find_map(|file| find_saved_variables_file(game_path, file))
-    else {
-        return Ok(Vec::new());
+    let raids_block = match read_sot_raids_block(game_path) {
+        Some(block) => block,
+        None => {
+            let Some(path) = RAID_ADDON_FILES
+                .iter()
+                .find_map(|file| find_saved_variables_file(game_path, file))
+            else {
+                return Ok(Vec::new());
+            };
+            let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let Some(block) = extract_table_block(&raw, "raids") else {
+                return Ok(Vec::new());
+            };
+            block.to_string()
+        }
     };
-
-    let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-
-    let Some(raids_block) = extract_table_block(&raw, "raids") else {
-        return Ok(Vec::new());
-    };
+    let raids_block = raids_block.as_str();
 
     let mut raids = Vec::new();
     for (raid_id, entry_block) in extract_raid_entries(raids_block) {

@@ -11,6 +11,7 @@ mod ignored_combat_sessions;
 mod ignored_raids;
 mod keychain;
 mod raid_loot_sync;
+mod saved_vars;
 mod epgp_sync;
 mod settings;
 mod steam_launch;

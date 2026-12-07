@@ -70,42 +70,42 @@ pub fn extract_json_string(raw: &str, field: &str) -> Option<String> {
     None
 }
 
-/// Every `WTF/Account/<NAME>/SavedVariables/<file_name>` that actually
-/// exists, paired with the account name it belongs to — unlike
+/// Each WoW account's character-sync data, paired with the account name:
+/// SoT.lua's `chars` part (Forever, SoT 1.0+) or the whole
+/// SoTCharacterSync.lua (WotLK, older Forever). Unlike
 /// `find_saved_variables_file` (which picks a single "most recently
 /// written" winner, appropriate for guild-wide data like SoTGuildSync),
-/// this is for SoTCharacterSync specifically, where each WoW account's
-/// SavedVariables only ever lists the characters logged into *on that
-/// account*, so every account's file has to be read, not just the newest.
-fn all_saved_variables_files(game_path: &Path, file_name: &str) -> Vec<(String, PathBuf)> {
+/// every account is read: each account's SavedVariables only ever lists the
+/// characters logged into *on that account*.
+fn character_sources(game_path: &Path) -> Vec<(String, String)> {
     let accounts_dir = game_path.join("WTF").join("Account");
     let mut out = Vec::new();
     for account_dir in crate::virtualstore::list_dirs_merged(&accounts_dir) {
         let Some(account) = account_dir.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let candidate = crate::virtualstore::resolve_read_path(&account_dir.join("SavedVariables").join(file_name));
-        if candidate.is_file() {
-            out.push((account.to_string(), candidate));
+        let sv = account_dir.join("SavedVariables");
+        let read = |file: &str| fs::read_to_string(crate::virtualstore::resolve_read_path(&sv.join(file))).ok();
+
+        // One account's file being unreadable (permissions, mid-write race)
+        // shouldn't take every other account's characters down with it.
+        let sot = read(crate::saved_vars::SOT_FILE)
+            .and_then(|raw| crate::saved_vars::sot_part(&raw, "chars").map(str::to_string));
+        if let Some(text) = sot.or_else(|| read("SoTCharacterSync.lua")) {
+            out.push((account.to_string(), text));
         }
     }
     out
 }
 
-/// Every character entry in every account's SoTCharacterSync.lua, as raw
+/// Every character entry in every account's SoT.lua / SoTCharacterSync.lua, as raw
 /// JSON, paired with the account it came from. Shared by the WotLK reader
 /// (which converts each to GuildSyncData) and the Forever one (which keeps
 /// the addon's own JSON - see read_forever_characters).
 fn read_raw_characters(game_path: &Path) -> Vec<(String, String, serde_json::Value)> {
     let mut out = Vec::new();
 
-    for (account, path) in all_saved_variables_files(game_path, "SoTCharacterSync.lua") {
-        let Ok(raw) = fs::read_to_string(&path) else {
-            // One account's file being unreadable (permissions, mid-write
-            // race) shouldn't take every other account's characters down
-            // with it.
-            continue;
-        };
+    for (account, raw) in character_sources(game_path) {
         // The file can exist (SoTCharacterSyncDB = SoTCharacterSyncDB or {}
         // always runs on load) without `json` ever having been written yet
         // — e.g. guild membership was never confirmed true during this
@@ -200,17 +200,16 @@ pub fn account_key(account: &str) -> String {
     hex::encode(hasher.finalize())[..32].to_string()
 }
 
-/// Each WoW account's quest list from SoTCharacterSync 0.6.0+
+/// Each WoW account's quest list from SoTCharacterSync 0.6.0+ / SoT
 /// (`questCatalogJson`: `{build, quests: {"<id>": "name|level|tag|category"}}`,
 /// written at logout), parsed. Shared by every character on that account, so
 /// it travels next to the characters, not inside them. Accounts without one
 /// (older addon, never logged out since) or with an unreadable one are left
 /// out - the characters still upload.
 pub fn read_quest_catalogs(game_path: &Path) -> Vec<serde_json::Value> {
-    all_saved_variables_files(game_path, "SoTCharacterSync.lua")
+    character_sources(game_path)
         .into_iter()
-        .filter_map(|(_, path)| {
-            let raw = fs::read_to_string(&path).ok()?;
+        .filter_map(|(_, raw)| {
             let json = extract_json_string(&raw, "questCatalogJson")?;
             let value: serde_json::Value = serde_json::from_str(&json).ok()?;
             value.get("quests")?.is_object().then_some(value)

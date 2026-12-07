@@ -1,6 +1,5 @@
-use crate::guild_sync::{extract_json_string, find_saved_variables_file};
+use crate::saved_vars::first_json_string;
 use serde::Serialize;
-use std::fs;
 use std::path::Path;
 
 /// What the Raids view shows about SoTEPGP's export before it's uploaded.
@@ -15,14 +14,11 @@ pub struct EpgpExport {
     pub json: String,
 }
 
-/// Reads `SoTEPGPDB.json` (the SoTEPGP addon writes it at logout / reload).
-/// None when the addon isn't installed or hasn't saved yet.
+/// Reads `SoT_EPGPDB.json` (SoT_EPGP writes it at logout / reload), or the
+/// older SoTEPGP's `SoTEPGPDB.json`. None when neither is installed or has
+/// saved yet.
 pub fn read_epgp_export(game_path: &Path) -> Result<Option<EpgpExport>, String> {
-    let Some(path) = find_saved_variables_file(game_path, "SoTEPGP.lua") else {
-        return Ok(None);
-    };
-    let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let Some(json) = extract_json_string(&raw, "json") else {
+    let Some(json) = first_json_string(game_path, &["SoT_EPGP.lua", "SoTEPGP.lua"], "json") else {
         return Ok(None);
     };
     let parsed: serde_json::Value =

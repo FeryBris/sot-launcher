@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::Path;
 
-use crate::guild_sync::{extract_json_string, find_saved_variables_file};
+use crate::saved_vars::first_json_string;
 
 /// One guild member as reported by GetGuildRosterInfo() via the separate
 /// SoTGuildSync addon — visible for the WHOLE guild from any single
@@ -55,12 +54,8 @@ pub fn read_guild_roster(game_path: &Path) -> Result<Option<GuildRosterData>, St
 /// `permissionLabels`, the guild event log and the times they were read,
 /// which the website stores and GuildRosterData doesn't keep.
 pub fn read_guild_roster_json(game_path: &Path) -> Result<Option<serde_json::Value>, String> {
-    let Some(path) = find_saved_variables_file(game_path, "SoTGuildSync.lua") else {
-        return Ok(None);
-    };
-
-    let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let Some(json) = extract_json_string(&raw, "json") else {
+    // SoT_Guild (Forever, SoT 1.0+), else SoTGuildSync (WotLK, older Forever).
+    let Some(json) = first_json_string(game_path, &["SoT_Guild.lua", "SoTGuildSync.lua"], "json") else {
         return Ok(None);
     };
 

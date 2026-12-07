@@ -102,7 +102,7 @@ pub fn watch_guild_data(app: &AppHandle, game_path: &Path) {
                     let relevant = event.paths.iter().any(|p| {
                         matches!(
                             p.file_name().and_then(|n| n.to_str()),
-                            Some("SoTCharacterSync.lua") | Some("SoTGuildSync.lua")
+                            Some("SoT.lua") | Some("SoT_Guild.lua") | Some("SoTCharacterSync.lua") | Some("SoTGuildSync.lua")
                         )
                     });
                     if relevant {
