@@ -10,6 +10,8 @@
 //!     `release` moves them into the queue).
 //!   - `<config>/forever_fights_ignored/`: fights the player chose not to
 //!     upload (Ignore); Unignore puts them back with the fetched ones.
+//! Uploaded fights are remembered (`forever_fights_uploaded.json`, the newest
+//! MAX_UPLOADED): listed as Uploaded, and never fetched again.
 //! Everyone with the Companion uploads - the website keeps one copy per
 //! encounter + start.
 
@@ -21,16 +23,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Uploaded fights the Companion still lists (newest last), so the view can
-/// show what went up this session.
-const MAX_RECENT: usize = 50;
+/// Uploaded fights remembered (newest kept): enough for months of raids
+/// and dungeons, so an older log fetched again doesn't offer them.
+const MAX_UPLOADED: usize = 2000;
 
 static UPLOADING: AtomicBool = AtomicBool::new(false);
-static RECENT: Mutex<Vec<FightSummary>> = Mutex::new(Vec::new());
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 /// A fight as the Companion's view lists it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FightSummary {
     pub key: String,
@@ -83,6 +84,32 @@ fn ignored_dir(app: &AppHandle) -> Option<PathBuf> {
     config_subdir(app, "forever_fights_ignored")
 }
 
+/// Serializes reads and writes of the uploaded list.
+static UPLOADED_LOCK: Mutex<()> = Mutex::new(());
+
+fn uploaded_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("forever_fights_uploaded.json"))
+}
+
+fn load_uploaded(app: &AppHandle) -> Vec<FightSummary> {
+    uploaded_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn remember_uploaded(app: &AppHandle, fight: &Fight) {
+    let _guard = UPLOADED_LOCK.lock().unwrap();
+    let mut list = load_uploaded(app);
+    list.retain(|f| f.key != fight.key);
+    list.push(FightSummary::of(fight, "uploaded"));
+    let overflow = list.len().saturating_sub(MAX_UPLOADED);
+    list.drain(0..overflow);
+    if let (Some(file), Ok(raw)) = (uploaded_file(app), serde_json::to_string(&list)) {
+        let _ = std::fs::write(file, raw);
+    }
+}
+
 /// A key is digits and one dash (forever_log::Fight::key); anything else
 /// never becomes a file name.
 fn safe_key(key: &str) -> bool {
@@ -96,11 +123,12 @@ pub fn enqueue(app: &AppHandle, fight: &Fight) -> Result<(), String> {
 }
 
 /// Keeps a fight fetched from an older log until the player uploads it.
-/// One already queued (the live watcher read that log too) or ignored stays
-/// where it is.
+/// One already uploaded, queued (the live watcher read that log too) or
+/// ignored stays where it is.
 pub fn hold(app: &AppHandle, fight: &Fight) -> Result<(), String> {
     let file = format!("{}.json", fight.key);
-    let known = [queue_dir(app), ignored_dir(app)].into_iter().flatten().any(|d| d.join(&file).exists());
+    let known = [queue_dir(app), ignored_dir(app)].into_iter().flatten().any(|d| d.join(&file).exists())
+        || load_uploaded(app).iter().any(|f| f.key == fight.key);
     if known {
         return Ok(());
     }
@@ -134,15 +162,14 @@ pub fn release(app: &AppHandle, keys: Option<Vec<String>>) {
     upload_pending(app);
 }
 
-/// Clean up: deletes every fight not uploaded (queued, fetched, ignored),
-/// forgets the uploaded list and the last error. The watcher's list of
+/// Clean up: deletes every fight not uploaded (queued, fetched, ignored)
+/// and the last error. Uploaded fights stay remembered. The watcher's list of
 /// fetched logs is cleared by the caller, so Fetch older logs reads them all
 /// again.
 pub fn clear(app: &AppHandle) {
     for dir in [queue_dir(app), fetched_dir(app), ignored_dir(app)].into_iter().flatten() {
         let _ = std::fs::remove_dir_all(&dir);
     }
-    RECENT.lock().unwrap().clear();
     *LAST_ERROR.lock().unwrap() = None;
     let _ = app.emit("forever-fights-changed", ());
 }
@@ -192,9 +219,9 @@ fn fights_in(dir: &std::path::Path) -> Vec<(PathBuf, Fight)> {
     out
 }
 
-/// What the view shows: queued fights and the ones uploaded this session.
+/// What the view shows: fights waiting, ignored and uploaded.
 pub fn list(app: &AppHandle) -> ForeverFights {
-    let mut fights: Vec<FightSummary> = RECENT.lock().unwrap().clone();
+    let mut fights: Vec<FightSummary> = load_uploaded(app);
     fights.extend(pending(app).iter().map(|(_, f)| FightSummary::of(f, "pending")));
     for (dir, status) in [(fetched_dir(app), "fetched"), (ignored_dir(app), "ignored")] {
         if let Some(dir) = dir {
@@ -225,12 +252,7 @@ pub fn upload_pending(app: &AppHandle) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&gz_path);
                     let _ = std::fs::remove_file(&json_path);
-                    {
-                        let mut recent = RECENT.lock().unwrap();
-                        recent.push(FightSummary::of(&fight, "uploaded"));
-                        let overflow = recent.len().saturating_sub(MAX_RECENT);
-                        recent.drain(0..overflow);
-                    }
+                    remember_uploaded(&app, &fight);
                     crate::debug_log::verbose(&app, "forever_fight_upload", &format!("uploaded fight {}", fight.key));
                     let _ = app.emit("forever-fights-changed", ());
                 }

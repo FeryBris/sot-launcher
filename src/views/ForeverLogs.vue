@@ -161,7 +161,7 @@ function statusText(f: ForeverFight): string {
         <button
           class="refresh-btn"
           :disabled="working || fetching || (waiting.length === 0 && ignored.length === 0 && !lastError)"
-          title="Deletes the fights not uploaded and forgets which older logs were fetched"
+          title="Deletes the fights not uploaded and forgets which older logs were fetched (uploaded fights stay)"
           @click="cleanUp"
         >
           Clean up
@@ -188,7 +188,7 @@ function statusText(f: ForeverFight): string {
             <strong>Fetch older logs</strong> reads your earlier combat log files once. Tick the
             fights to upload, or <strong>Ignore</strong> the ones you don't want on the website.
             <strong>Clean up</strong> deletes every fight not uploaded and lets you fetch the older
-            logs again.
+            logs again. Uploaded fights are remembered and never fetched twice.
           </p>
         </PageHelp>
       </div>

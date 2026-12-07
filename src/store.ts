@@ -876,7 +876,7 @@ export function confirmGameFolder(path: string, detected: GameClient | null): Pr
 export function confirmCleanUpFights(count: number): Promise<boolean> {
   return requestConfirm({
     title: 'Clean up fights',
-    message: `Deletes the ${count} fight(s) not uploaded (waiting and ignored) from this PC. Fetch older logs can read your older log files again afterwards.`,
+    message: `Deletes the ${count} fight(s) not uploaded (waiting and ignored) from this PC. Fetch older logs can read your older log files again afterwards; fights already uploaded stay in the Uploaded list and aren't fetched again.`,
     confirmLabel: 'Delete',
     danger: true,
   })

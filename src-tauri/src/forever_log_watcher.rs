@@ -269,7 +269,7 @@ fn imported_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Clean up (Logs view): every fight not uploaded is deleted and every older
-/// log counts as not fetched yet.
+/// log counts as not fetched yet (a new fetch skips the uploaded fights).
 pub fn clean_up(app: &AppHandle) -> Result<(), String> {
     if IMPORTING.load(Ordering::SeqCst) {
         return Err("wait until the older logs are read".to_string());
