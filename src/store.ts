@@ -228,11 +228,38 @@ export function withSignIn(reason: string, action: () => unknown) {
 /** Matches api_error::SIGNED_OUT_PREFIX in the Rust side. */
 const SIGNED_OUT_PREFIX = 'signed-out: '
 
-/** A command's error as text for the UI. When the site refused the stored
- *  Discord sign-in (Rust already forgot the token), the app is marked signed
- *  out and the sign-in modal opens - once, not for every failed request. */
-export function errorText(e: unknown): string {
-  const text = String(e)
+/** Technical errors (the HTTP client's, the server's status lines) as a
+ *  sentence a player can act on; null for the app's own readable messages,
+ *  shown as they are. */
+function plainError(text: string): string | null {
+  const lower = text.toLowerCase()
+  if (/error sending request|timed out|dns error|connection (refused|reset|closed)|tcp connect|certificate|error trying to connect/.test(lower)) {
+    return "Couldn't reach the website - check your internet connection. It tries again on its own."
+  }
+  if (/error decoding|expected value at|eof while parsing|invalid type:/.test(lower)) {
+    return 'The website sent an answer this app could not read. Try again later; if it keeps failing, update SoT Companion.'
+  }
+  const status = /^HTTP (\d{3}) while /.exec(text)
+  if (status) {
+    return Number(status[1]) >= 500
+      ? 'The website had a problem. Try again in a while.'
+      : 'The website refused it. The details are in the logs - tell an officer if it keeps happening.'
+  }
+  return null
+}
+
+/** A command's error as text for the UI: technical ones as a plain sentence,
+ *  the raw text in the debug log (uploads are in Sync Logs too). When the
+ *  site refused the stored Discord sign-in (Rust already forgot the token),
+ *  the app is marked signed out and the sign-in modal opens - once, not for
+ *  every failed request. */
+export function errorText(e: unknown, context = 'ui'): string {
+  const text = String(e).replace(/^Error: /, '')
+  const plain = plainError(text)
+  if (plain) {
+    api.logClientEvent('error', context, text).catch(() => {})
+    return plain
+  }
   if (!text.startsWith(SIGNED_OUT_PREFIX)) return text
   const message = text.slice(SIGNED_OUT_PREFIX.length)
   if (store.settings.discordSignedIn) {
@@ -500,7 +527,7 @@ async function syncGuildDataToWeb() {
   try {
     await api.syncGuildDataToWeb()
   } catch (e) {
-    store.guildSyncError = errorText(e)
+    store.guildSyncError = errorText(e, 'sync_characters')
   } finally {
     store.guildSyncing = false
   }
@@ -524,7 +551,9 @@ export async function refreshGuildRoster() {
     // whole roster to empty; the next file-changed event (or app restart)
     // will pick up the completed write.
     console.warn('Failed to read guild roster, keeping last known data', e)
-    store.guildRosterReadError = String(e)
+    api.logClientEvent('warn', 'read_guild_roster', String(e)).catch(() => {})
+    store.guildRosterReadError =
+      "Couldn't read the roster SoTGuildSync saved. It's read again the next time the addon saves."
   }
 }
 
@@ -587,7 +616,7 @@ async function syncGuildRosterToWeb() {
   try {
     await api.syncGuildRosterToWeb()
   } catch (e) {
-    store.guildRosterSyncError = errorText(e)
+    store.guildRosterSyncError = errorText(e, 'sync_guild_roster')
   } finally {
     store.guildRosterSyncing = false
   }
