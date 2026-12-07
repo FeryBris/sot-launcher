@@ -441,6 +441,38 @@ export interface SyncableRaid {
  *  this used to work. No player/boss/content-type summary is computed
  *  client-side anymore — PullSegmenter/CombatBreakdownService recompute
  *  all of that server-side from the raw text once this chunk is synced. */
+/** One boss in a Forever fight (src-tauri/src/forever_log.rs, Encounter). */
+export interface ForeverEncounter {
+  encounterId: number
+  name: string
+  difficultyId: number | null
+  groupSize: number | null
+  instanceId: number | null
+  startedAtMs: number
+  endedAtMs: number | null
+  /** null: closed without its ENCOUNTER_END (left, disconnected). */
+  success: boolean | null
+  fightMs: number | null
+}
+
+/** A Forever fight cut from the combat log by its ENCOUNTER markers
+ *  (forever_fight_queue.rs, FightSummary). Uploaded on its own. */
+export interface ForeverFight {
+  key: string
+  zone: string | null
+  startedAtMs: number
+  endedAtMs: number
+  outcome: 'kill' | 'wipe' | 'incomplete'
+  encounters: ForeverEncounter[]
+  status: 'pending' | 'uploaded'
+}
+
+export interface ForeverFights {
+  fights: ForeverFight[]
+  /** The last upload's error, if the queue is stuck (not signed in, offline...). */
+  lastError: string | null
+}
+
 export interface CombatLogSession {
   sessionId: string
   startTimeMs: number

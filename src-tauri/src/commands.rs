@@ -283,7 +283,7 @@ async fn sync_chunk_to_web_inner(
     Ok(())
 }
 
-fn gzip_text(text: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn gzip_text(text: &str) -> Result<Vec<u8>, String> {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder
@@ -333,25 +333,53 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
     settings::load_settings(&app)
 }
 
-/// Points the file watchers at the active game's folder. The combat log
-/// watcher only runs for WotLK: Forever's log format differs and the site has
-/// no Forever parser yet (docs/FOREVER_PLAN.md, Launcher), so for Forever it
-/// is stopped rather than left reading the wrong file.
+/// Points the file watchers at the active game's folder. Each game has its
+/// own combat log watcher: WotLK's one growing file in manual-sync chunks
+/// (combat_log_watcher), Forever's per-session files cut into fights by the
+/// ENCOUNTER markers and uploaded as they end (forever_log_watcher). Only
+/// the active game's runs.
 pub fn restart_watchers(app: &AppHandle, s: &Settings) {
     match s.game_path() {
         Some(path) => {
             crate::watcher::watch_guild_data(app, Path::new(&path));
             if s.active_client == GameClient::Wotlk {
+                crate::forever_log_watcher::stop_forever_log_watch();
                 crate::combat_log_watcher::watch_combat_log(app, Path::new(&path));
             } else {
                 crate::combat_log_watcher::stop_combat_log_watch(app);
+                crate::forever_log_watcher::watch_forever_log(app, Path::new(&path));
             }
         }
         None => {
             crate::watcher::stop_guild_watch(app);
             crate::combat_log_watcher::stop_combat_log_watch(app);
+            crate::forever_log_watcher::stop_forever_log_watch();
         }
     }
+}
+
+/// Forever fights: queued for upload and uploaded this session (Logs view).
+#[tauri::command]
+pub fn get_forever_fights(app: AppHandle) -> crate::forever_fight_queue::ForeverFights {
+    crate::forever_fight_queue::list(&app)
+}
+
+/// Queues the fights from Forever's older session logs (not yet imported
+/// ones); `forever-import-finished` reports how many.
+#[tauri::command]
+pub fn import_forever_logs(app: AppHandle) -> Result<(), String> {
+    let s = settings::load_settings(&app)?;
+    if s.active_client != GameClient::Forever {
+        return Err("switch to Forever first".to_string());
+    }
+    let path = s.game_path().ok_or("set the game folder first")?;
+    crate::forever_log_watcher::import_past_logs(&app, Path::new(&path))
+}
+
+/// Retries the queued Forever fights now instead of at the next minute.
+#[tauri::command]
+pub fn upload_forever_fights(app: AppHandle) {
+    crate::forever_fight_queue::upload_pending(&app);
 }
 
 /// Switches the whole launcher to `client` (see Settings::switch_client) and

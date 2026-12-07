@@ -4,6 +4,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import HomeView from './views/Home.vue';
 import AddonsView from './views/Addons.vue';
 import LogsView from './views/Logs.vue';
+import ForeverLogsView from './views/ForeverLogs.vue';
 import RaidsView from './views/Raids.vue';
 import SettingsView from './views/Settings.vue';
 import SyncView from './views/Sync.vue';
@@ -282,7 +283,8 @@ onUnmounted(() => {
     <main class="content">
       <HomeView v-show="tab === 'home'" />
       <AddonsView v-if="tabVisible('addons')" v-show="tab === 'addons'" />
-      <LogsView v-if="tabVisible('logs')" v-show="tab === 'logs'" />
+      <ForeverLogsView v-if="tabVisible('logs') && store.settings.activeClient === 'forever'" v-show="tab === 'logs'" />
+      <LogsView v-else-if="tabVisible('logs')" v-show="tab === 'logs'" />
       <RaidsView v-if="tabVisible('raids')" v-show="tab === 'raids'" />
       <SyncView v-if="tabVisible('sync')" v-show="tab === 'sync'" />
       <BackupsView v-if="tabVisible('backups')" v-show="tab === 'backups'" />

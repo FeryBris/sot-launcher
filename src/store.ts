@@ -316,12 +316,13 @@ async function maybeAutoSyncGuildData() {
  *  of the launcher run for the active game (docs/FOREVER_PLAN.md, Launcher).
  *  Forever has its own addon list (the manifest is fetched per game) and
  *  character + roster sync (the Forever addons' own JSON). Still off for
- *  Forever: My Loot (no Forever raid loot yet), WTF backups (not planned),
- *  and combat logs until the site supports them. Raids (and EPGP) on
- *  Forever come from SoTRaid and SoTEPGP. */
+ *  Forever: My Loot (no Forever raid loot yet) and WTF backups (not planned).
+ *  Forever's combat logs are its own view (ForeverLogs: fights cut by the
+ *  ENCOUNTER markers, uploaded as they end). Raids (and EPGP) on Forever
+ *  come from the SoT and SoT_EPGP addons. */
 export const CLIENT_FEATURES = {
   wotlk: { addons: true, characterSync: true, myLoot: true, wtfSync: true, combatLogs: true, raids: true },
-  forever: { addons: true, characterSync: true, myLoot: false, wtfSync: false, combatLogs: false, raids: true },
+  forever: { addons: true, characterSync: true, myLoot: false, wtfSync: false, combatLogs: true, raids: true },
 } as const satisfies Record<GameClient, Record<string, boolean>>
 
 export type ClientFeature = keyof (typeof CLIENT_FEATURES)['wotlk']

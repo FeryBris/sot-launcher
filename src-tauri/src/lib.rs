@@ -13,6 +13,9 @@ mod keychain;
 mod raid_loot_sync;
 mod saved_vars;
 mod epgp_sync;
+mod forever_fight_queue;
+mod forever_log;
+mod forever_log_watcher;
 mod settings;
 mod steam_launch;
 mod sync;
@@ -266,6 +269,9 @@ pub fn run() {
       commands::set_combat_session_ignored,
       commands::sync_combat_session_to_web,
       commands::reprocess_combat_log,
+      commands::get_forever_fights,
+      commands::import_forever_logs,
+      commands::upload_forever_fights,
       commands::get_guild_roster,
       commands::sync_guild_roster_to_web,
       commands::get_sync_log,

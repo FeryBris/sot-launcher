@@ -7,6 +7,8 @@ import type {
   DebugLogEntry,
   EpgpExport,
   EpgpSyncResult,
+  ForeverEncounter,
+  ForeverFights,
   GameClient,
   GuildRosterData,
   SyncedCharacter,
@@ -237,6 +239,36 @@ export function onCombatLogSessionCompleted(
   handler: (session: CombatLogSession) => void,
 ): Promise<UnlistenFn> {
   return listen<CombatLogSession>('combat-log-session-completed', (event) => handler(event.payload))
+}
+
+/** Forever fights: queued for upload and uploaded this session. */
+export function getForeverFights(): Promise<ForeverFights> {
+  return invoke('get_forever_fights')
+}
+
+/** Queues the fights from Forever's older session logs (each log once). */
+export function importForeverLogs(): Promise<void> {
+  return invoke('import_forever_logs')
+}
+
+/** Retries the queued Forever fights now. */
+export function uploadForeverFights(): Promise<void> {
+  return invoke('upload_forever_fights')
+}
+
+/** A fight was queued or uploaded, or the upload error changed. */
+export function onForeverFightsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen('forever-fights-changed', () => handler())
+}
+
+/** A boss pull just started (live, from the combat log). */
+export function onForeverPullStarted(handler: (e: ForeverEncounter) => void): Promise<UnlistenFn> {
+  return listen<ForeverEncounter>('forever-pull-started', (event) => handler(event.payload))
+}
+
+/** A past-logs import finished; the payload is the number of fights queued. */
+export function onForeverImportFinished(handler: (fights: number) => void): Promise<UnlistenFn> {
+  return listen<number>('forever-import-finished', (event) => handler(event.payload))
 }
 
 export function onSyncProgress(handler: (p: SyncProgress) => void): Promise<UnlistenFn> {
