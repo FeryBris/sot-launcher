@@ -268,6 +268,19 @@ fn imported_file(app: &AppHandle) -> Option<PathBuf> {
     config_file(app, "forever_imported_logs.json")
 }
 
+/// Clean up (Logs view): every fight not uploaded is deleted and every older
+/// log counts as not fetched yet.
+pub fn clean_up(app: &AppHandle) -> Result<(), String> {
+    if IMPORTING.load(Ordering::SeqCst) {
+        return Err("wait until the older logs are read".to_string());
+    }
+    if let Some(file) = imported_file(app) {
+        let _ = std::fs::remove_file(file);
+    }
+    forever_fight_queue::clear(app);
+    Ok(())
+}
+
 /// Cuts the fights out of every older session log (not a recent newest one,
 /// which the live watcher reads) and holds them for the player to pick and
 /// upload - for logs from before the Companion recorded, e.g. past dungeon

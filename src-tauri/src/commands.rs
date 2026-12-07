@@ -377,6 +377,13 @@ pub fn import_forever_logs(app: AppHandle) -> Result<(), String> {
     crate::forever_log_watcher::import_past_logs(&app, Path::new(&path))
 }
 
+/// Deletes every Forever fight not uploaded and forgets which older logs
+/// were fetched (Logs view, Clean up).
+#[tauri::command]
+pub fn clean_up_forever_fights(app: AppHandle) -> Result<(), String> {
+    crate::forever_log_watcher::clean_up(&app)
+}
+
 /// Ignores Forever fights (never uploaded, not fetched again) or brings
 /// ignored ones back.
 #[tauri::command]

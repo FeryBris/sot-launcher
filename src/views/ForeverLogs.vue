@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
 import { formatDateTime } from '../format'
-import { errorText, setAutoUpload, store, withSignIn } from '../store'
+import { confirmCleanUpFights, errorText, setAutoUpload, store, withSignIn } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import type { ForeverEncounter, ForeverFight } from '../types'
 
@@ -110,6 +110,13 @@ function ignoreChecked() {
   run(() => api.setForeverFightsIgnored(keys, true))
 }
 
+async function cleanUp() {
+  const count = waiting.value.length + ignored.value.length
+  if (!(await confirmCleanUpFights(count))) return
+  fetchResult.value = ''
+  await run(() => api.cleanUpForeverFights())
+}
+
 function unignore(key: string) {
   run(() => api.setForeverFightsIgnored([key], false))
 }
@@ -131,6 +138,11 @@ const STATUS_TEXT = {
   ignored: 'Ignored',
   uploaded: 'Uploaded',
 } as const
+
+/** A queued fight whose last upload failed isn't "Uploading". */
+function statusText(f: ForeverFight): string {
+  return f.status === 'pending' && lastError.value ? 'Upload failed, retrying' : STATUS_TEXT[f.status]
+}
 </script>
 
 <template>
@@ -145,6 +157,14 @@ const STATUS_TEXT = {
           @click="fetchOlder"
         >
           {{ fetching ? 'Reading old logs…' : 'Fetch older logs' }}
+        </button>
+        <button
+          class="refresh-btn"
+          :disabled="working || fetching || (waiting.length === 0 && ignored.length === 0 && !lastError)"
+          title="Deletes the fights not uploaded and forgets which older logs were fetched"
+          @click="cleanUp"
+        >
+          Clean up
         </button>
         <button class="refresh-btn" :disabled="loading" @click="load">
           {{ loading ? 'Loading…' : 'Refresh' }}
@@ -167,6 +187,8 @@ const STATUS_TEXT = {
           <p>
             <strong>Fetch older logs</strong> reads your earlier combat log files once. Tick the
             fights to upload, or <strong>Ignore</strong> the ones you don't want on the website.
+            <strong>Clean up</strong> deletes every fight not uploaded and lets you fetch the older
+            logs again.
           </p>
         </PageHelp>
       </div>
@@ -230,7 +252,7 @@ const STATUS_TEXT = {
                 {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
               </div>
             </div>
-            <span class="status">{{ STATUS_TEXT[f.status] }}</span>
+            <span class="status">{{ statusText(f) }}</span>
           </label>
         </div>
       </template>

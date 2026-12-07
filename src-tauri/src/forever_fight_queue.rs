@@ -134,6 +134,19 @@ pub fn release(app: &AppHandle, keys: Option<Vec<String>>) {
     upload_pending(app);
 }
 
+/// Clean up: deletes every fight not uploaded (queued, fetched, ignored),
+/// forgets the uploaded list and the last error. The watcher's list of
+/// fetched logs is cleared by the caller, so Fetch older logs reads them all
+/// again.
+pub fn clear(app: &AppHandle) {
+    for dir in [queue_dir(app), fetched_dir(app), ignored_dir(app)].into_iter().flatten() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    RECENT.lock().unwrap().clear();
+    *LAST_ERROR.lock().unwrap() = None;
+    let _ = app.emit("forever-fights-changed", ());
+}
+
 /// Ignore (the fights in `keys`, fetched or still queued) or bring ignored
 /// ones back to the fetched list.
 pub fn set_ignored(app: &AppHandle, keys: Vec<String>, ignored: bool) {

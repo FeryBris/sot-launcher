@@ -872,6 +872,16 @@ export function confirmGameFolder(path: string, detected: GameClient | null): Pr
 }
 
 /** One themed confirm dialog for a restore that would overwrite unsynced local changes. */
+/** Asks before the Forever Logs view's Clean up deletes the fights. */
+export function confirmCleanUpFights(count: number): Promise<boolean> {
+  return requestConfirm({
+    title: 'Clean up fights',
+    message: `Deletes the ${count} fight(s) not uploaded (waiting and ignored) from this PC. Fetch older logs can read your older log files again afterwards.`,
+    confirmLabel: 'Delete',
+    danger: true,
+  })
+}
+
 export function confirmWtfPull(account: string, reason: string): Promise<boolean> {
   return requestConfirm({
     title: `Restore settings — ${account}`,

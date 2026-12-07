@@ -258,6 +258,12 @@ export function uploadForeverFights(keys?: string[]): Promise<void> {
   return invoke('upload_forever_fights', { keys: keys ?? null })
 }
 
+/** Deletes every fight not uploaded and forgets which older logs were
+ *  fetched, so Fetch older logs reads them all again. */
+export function cleanUpForeverFights(): Promise<void> {
+  return invoke('clean_up_forever_fights')
+}
+
 /** Ignores fights (never uploaded) or brings ignored ones back. */
 export function setForeverFightsIgnored(keys: string[], ignored: boolean): Promise<void> {
   return invoke('set_forever_fights_ignored', { keys, ignored })
