@@ -53,3 +53,27 @@ export function formatDateTime(date: Date): string {
   const time = `${pad(hour)}:${pad(minute)}:${pad(second)}`
   return `${time} ${day}. ${MONTH_NAMES[month - 1]} ${year}`
 }
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** The Bratislava calendar day, "YYYY-MM-DD" - for grouping by date. */
+export function dayKey(date: Date): string {
+  const { year, month, day } = bratislavaParts(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
+/** "Sunday, 6. December 2026" (Bratislava). */
+export function formatDayHeading(date: Date): string {
+  const { year, month, day } = bratislavaParts(date)
+  // The weekday of that calendar day, independent of this machine's zone.
+  const weekday = WEEKDAY_NAMES[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]
+  return `${weekday}, ${day}. ${MONTH_NAMES[month - 1]} ${year}`
+}
+
+/** "HH:MM" (Bratislava). */
+export function formatTime(date: Date): string {
+  const { hour, minute } = bratislavaParts(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(hour)}:${pad(minute)}`
+}

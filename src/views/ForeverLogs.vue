@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
-import { formatDateTime } from '../format'
+import { dayKey, formatDateTime, formatDayHeading, formatTime } from '../format'
 import { confirmCleanUpFights, errorText, setAutoUpload, store, withSignIn } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import type { ForeverEncounter, ForeverFight } from '../types'
@@ -121,6 +121,77 @@ function unignore(key: string) {
   run(() => api.setForeverFightsIgnored([key], false))
 }
 
+/** One instance on one day: its pulls in time order. */
+interface InstanceColumn {
+  zone: string
+  fights: ForeverFight[]
+}
+interface DayGroup {
+  key: string
+  heading: string
+  columns: InstanceColumn[]
+}
+
+/**
+ * Date blocks (newest day first), each with a column per instance in the
+ * order they were entered that day (owner, 2026-12-08). Every fight is in
+ * it - not uploaded, uploaded and ignored - marked by its status.
+ */
+const days = computed<DayGroup[]>(() => {
+  const byDay = new Map<string, ForeverFight[]>()
+  for (const f of fights.value) {
+    const key = dayKey(new Date(f.startedAtMs))
+    if (!byDay.has(key)) byDay.set(key, [])
+    byDay.get(key)!.push(f)
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([key, dayFights]) => {
+      dayFights.sort((a, b) => a.startedAtMs - b.startedAtMs)
+      const columns = new Map<string, ForeverFight[]>()
+      for (const f of dayFights) {
+        const zone = f.zone ?? 'Unknown zone'
+        if (!columns.has(zone)) columns.set(zone, [])
+        columns.get(zone)!.push(f)
+      }
+      return {
+        key,
+        heading: formatDayHeading(new Date(dayFights[0].startedAtMs)),
+        columns: [...columns.entries()].map(([zone, list]) => ({ zone, fights: list })),
+      }
+    })
+})
+
+const isWaiting = (f: ForeverFight) => f.status === 'fetched' || f.status === 'pending'
+
+/** A column's own checkbox: its fights not uploaded yet. */
+function columnWaiting(column: InstanceColumn): ForeverFight[] {
+  return column.fights.filter(isWaiting)
+}
+
+function columnState(column: InstanceColumn): 'all' | 'some' | 'none' {
+  const keys = columnWaiting(column).map((f) => f.key)
+  const n = keys.filter((k) => checked.value.has(k)).length
+  return n === 0 ? 'none' : n === keys.length ? 'all' : 'some'
+}
+
+function toggleColumn(column: InstanceColumn, on: boolean) {
+  const next = new Set(checked.value)
+  for (const f of columnWaiting(column)) {
+    if (on) next.add(f.key)
+    else next.delete(f.key)
+  }
+  checked.value = next
+}
+
+function columnSummary(column: InstanceColumn): string {
+  const kills = column.fights.filter((f) => f.outcome === 'kill').length
+  const wipes = column.fights.filter((f) => f.outcome === 'wipe').length
+  const first = formatTime(new Date(column.fights[0].startedAtMs))
+  const last = formatTime(new Date(column.fights[column.fights.length - 1].endedAtMs))
+  return `${first}–${last} · ${kills} kill${kills === 1 ? '' : 's'}${wipes ? ` · ${wipes} wipe${wipes === 1 ? '' : 's'}` : ''}`
+}
+
 function duration(f: ForeverFight): string {
   const sec = Math.round((f.endedAtMs - f.startedAtMs) / 1000)
   const m = Math.floor(sec / 60)
@@ -175,6 +246,11 @@ function statusText(f: ForeverFight): string {
             Every boss pull in a raid or dungeon, read live from your combat log. The SoT addon
             turns combat logging on inside instances, so there's nothing to switch on.
           </p>
+          <p>
+            Pulls are grouped by day, newest first, with a column for each raid or dungeon you
+            were in that day. A column's checkbox picks all its pulls not uploaded yet; uploaded
+            and ignored pulls stay in their column, greyed out.
+          </p>
           <h3>Uploading</h3>
           <p>
             With <strong>Upload live fights automatically</strong> on, each fight uploads as soon as
@@ -217,81 +293,81 @@ function statusText(f: ForeverFight): string {
     </p>
 
     <template v-else>
-      <template v-if="waiting.length">
-        <div class="toolbar">
-          <label class="check-all">
-            <input
-              type="checkbox"
-              :checked="allChecked"
-              :indeterminate="someChecked"
-              @change="toggleAll(($event.target as HTMLInputElement).checked)"
-            />
-            {{ checked.size > 0 ? `${checked.size} checked` : `Not uploaded (${waiting.length})` }}
-          </label>
-          <div class="toolbar-actions">
-            <button class="ghost-btn" :disabled="working || checked.size === 0" @click="ignoreChecked">Ignore</button>
-            <button class="ghost-btn" :disabled="working || checked.size === 0" @click="uploadChecked">
-              Upload checked{{ checked.size ? ` (${checked.size})` : '' }}
-            </button>
-            <button class="sync-btn" :disabled="working" @click="uploadAll">Upload all</button>
-          </div>
+      <div class="toolbar">
+        <label class="check-all">
+          <input
+            type="checkbox"
+            :checked="allChecked"
+            :indeterminate="someChecked"
+            :disabled="waiting.length === 0"
+            @change="toggleAll(($event.target as HTMLInputElement).checked)"
+          />
+          {{
+            checked.size > 0
+              ? `${checked.size} checked`
+              : `Not uploaded: ${waiting.length} · Uploaded: ${uploaded.length}${ignored.length ? ` · Ignored: ${ignored.length}` : ''}`
+          }}
+        </label>
+        <div class="toolbar-actions">
+          <button class="ghost-btn" :disabled="working || checked.size === 0" @click="ignoreChecked">Ignore</button>
+          <button class="ghost-btn" :disabled="working || checked.size === 0" @click="uploadChecked">
+            Upload checked{{ checked.size ? ` (${checked.size})` : '' }}
+          </button>
+          <button class="sync-btn" :disabled="working || waiting.length === 0" @click="uploadAll">Upload all</button>
         </div>
-        <div class="log-list">
-          <label v-for="f in waiting" :key="f.key" class="log-card selectable">
-            <input
-              type="checkbox"
-              :checked="checked.has(f.key)"
-              @change="toggle(f.key, ($event.target as HTMLInputElement).checked)"
-            />
-            <div class="log-main">
-              <div class="log-title">
-                <span class="npc-name">{{ bosses(f) }}</span>
-                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-              </div>
-              <div class="log-meta">
-                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
-              </div>
-            </div>
-            <span class="status">{{ statusText(f) }}</span>
-          </label>
-        </div>
-      </template>
+      </div>
 
-      <template v-if="uploaded.length">
-        <h2 class="section-heading">Uploaded ({{ uploaded.length }})</h2>
-        <div class="log-list">
-          <div v-for="f in uploaded" :key="f.key" class="log-card done">
-            <div class="log-main">
-              <div class="log-title">
-                <span class="npc-name">{{ bosses(f) }}</span>
-                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-              </div>
-              <div class="log-meta">
-                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
-              </div>
-            </div>
-            <span class="status">{{ STATUS_TEXT[f.status] }}</span>
+      <section v-for="day in days" :key="day.key" class="day">
+        <h2 class="day-heading">{{ day.heading }}</h2>
+        <div class="instances">
+          <div v-for="column in day.columns" :key="column.zone" class="instance">
+            <label class="instance-head" :class="{ selectable: columnWaiting(column).length > 0 }">
+              <input
+                v-if="columnWaiting(column).length > 0"
+                type="checkbox"
+                :checked="columnState(column) === 'all'"
+                :indeterminate="columnState(column) === 'some'"
+                @change="toggleColumn(column, ($event.target as HTMLInputElement).checked)"
+              />
+              <span class="instance-text">
+                <span class="instance-name">{{ column.zone }}</span>
+                <span class="instance-meta">{{ columnSummary(column) }}</span>
+              </span>
+            </label>
+            <ul class="pulls">
+              <li v-for="f in column.fights" :key="f.key">
+                <label class="pull" :class="[f.status, { selectable: isWaiting(f) }]">
+                  <input
+                    v-if="isWaiting(f)"
+                    type="checkbox"
+                    :checked="checked.has(f.key)"
+                    @change="toggle(f.key, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span v-else class="check-space" />
+                  <span class="pull-main">
+                    <span class="pull-title">
+                      <span class="npc-name">{{ bosses(f) }}</span>
+                      <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+                    </span>
+                    <span class="pull-meta">
+                      {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
+                      <template v-if="!isWaiting(f) || f.status === 'pending'"> · {{ statusText(f) }}</template>
+                    </span>
+                  </span>
+                  <button
+                    v-if="f.status === 'ignored'"
+                    class="link-btn"
+                    :disabled="working"
+                    @click.prevent="unignore(f.key)"
+                  >
+                    Unignore
+                  </button>
+                </label>
+              </li>
+            </ul>
           </div>
         </div>
-      </template>
-
-      <template v-if="ignored.length">
-        <h2 class="section-heading">Ignored ({{ ignored.length }})</h2>
-        <div class="log-list">
-          <div v-for="f in ignored" :key="f.key" class="log-card done">
-            <div class="log-main">
-              <div class="log-title">
-                <span class="npc-name">{{ bosses(f) }}</span>
-                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-              </div>
-              <div class="log-meta">
-                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
-              </div>
-            </div>
-            <button class="ghost-btn" :disabled="working" @click="unignore(f.key)">Unignore</button>
-          </div>
-        </div>
-      </template>
+      </section>
     </template>
   </div>
 </template>
@@ -401,14 +477,6 @@ h1 {
   cursor: default;
 }
 
-.section-heading {
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-dim);
-  margin: 20px 0 10px;
-}
 
 input[type='checkbox'] {
   width: 15px;
@@ -437,52 +505,130 @@ input[type='checkbox'] {
   color: var(--danger);
 }
 
-.log-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.day {
+  margin-bottom: 22px;
 }
 
-.log-card {
+.day-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 0 0 10px;
+}
+
+.day-heading::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* One column per instance, wrapping when the window is narrow. */
+.instances {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.instance {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  overflow: hidden;
 }
 
-.log-card.selectable {
-  cursor: pointer;
-}
-
-.log-card.selectable .log-main {
-  flex: 1;
-}
-
-.log-card.done {
-  opacity: 0.7;
-}
-
-.log-title {
+.instance-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
-.npc-name {
-  font-size: 14px;
+.instance-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.instance-name {
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
 }
 
-.outcome {
+.instance-meta {
   font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.pulls {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.pull {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.selectable {
+  cursor: pointer;
+}
+
+.pull.selectable:hover,
+.instance-head.selectable:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pull.uploaded,
+.pull.ignored {
+  opacity: 0.55;
+}
+
+.check-space {
+  width: 15px;
+  flex-shrink: 0;
+}
+
+.pull-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.pull-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.npc-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcome {
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-dim);
+  flex-shrink: 0;
 }
 
 .outcome.kill {
@@ -493,15 +639,24 @@ input[type='checkbox'] {
   color: var(--danger);
 }
 
-.log-meta {
+.pull-meta {
   font-size: 11px;
   color: var(--text-dim);
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
-.status {
-  font-size: 12px;
-  color: var(--text-dim);
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
   white-space: nowrap;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>
