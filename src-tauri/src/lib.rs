@@ -272,6 +272,7 @@ pub fn run() {
       commands::get_forever_fights,
       commands::import_forever_logs,
       commands::upload_forever_fights,
+      commands::set_forever_fights_ignored,
       commands::get_guild_roster,
       commands::sync_guild_roster_to_web,
       commands::get_sync_log,

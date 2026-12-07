@@ -1,9 +1,17 @@
 //! Finished Forever fights waiting for the website, kept on disk so a closed
 //! Companion, no network or no sign-in loses nothing: each fight is
-//! `<config>/forever_fights/<key>.json` (forever_log::Fight's metadata) plus
-//! `<key>.log.gz` (its raw lines). Uploads go one at a time, oldest first;
-//! a fight leaves the queue only once the website took it. Everyone with
-//! the Companion uploads - the website keeps one copy per encounter + start.
+//! `<key>.json` (forever_log::Fight's metadata) plus `<key>.log.gz` (its raw
+//! lines) in one of two folders:
+//!   - `<config>/forever_fights/`: the upload queue. Live fights go straight
+//!     here; uploads go one at a time, oldest first, and a fight leaves only
+//!     once the website took it.
+//!   - `<config>/forever_fights_fetched/`: fights fetched from older logs,
+//!     held until the player picks them (Upload checked / Upload all -
+//!     `release` moves them into the queue).
+//!   - `<config>/forever_fights_ignored/`: fights the player chose not to
+//!     upload (Ignore); Unignore puts them back with the fetched ones.
+//! Everyone with the Companion uploads - the website keeps one copy per
+//! encounter + start.
 
 use crate::commands::AppState;
 use crate::forever_log::{Encounter, Fight};
@@ -31,7 +39,8 @@ pub struct FightSummary {
     pub ended_at_ms: i64,
     pub outcome: String,
     pub encounters: Vec<Encounter>,
-    /// "pending" (waiting to upload) or "uploaded".
+    /// "fetched" (from an older log, waiting for the player), "pending"
+    /// (queued, uploading by itself), "ignored" or "uploaded".
     pub status: String,
 }
 
@@ -56,10 +65,22 @@ pub struct ForeverFights {
     pub last_error: Option<String>,
 }
 
-fn queue_dir(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app.path().app_config_dir().ok()?.join("forever_fights");
+fn config_subdir(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    let dir = app.path().app_config_dir().ok()?.join(name);
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+fn queue_dir(app: &AppHandle) -> Option<PathBuf> {
+    config_subdir(app, "forever_fights")
+}
+
+fn fetched_dir(app: &AppHandle) -> Option<PathBuf> {
+    config_subdir(app, "forever_fights_fetched")
+}
+
+fn ignored_dir(app: &AppHandle) -> Option<PathBuf> {
+    config_subdir(app, "forever_fights_ignored")
 }
 
 /// A key is digits and one dash (forever_log::Fight::key); anything else
@@ -68,13 +89,67 @@ fn safe_key(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_digit() || c == '-')
 }
 
-/// Puts a finished fight in the queue (replacing one with the same key -
-/// a backlog import of a log the live watcher already read).
+/// Puts a finished live fight in the upload queue (replacing one with the
+/// same key).
 pub fn enqueue(app: &AppHandle, fight: &Fight) -> Result<(), String> {
+    write_fight(&queue_dir(app).ok_or("no config folder")?, fight)
+}
+
+/// Keeps a fight fetched from an older log until the player uploads it.
+/// One already queued (the live watcher read that log too) or ignored stays
+/// where it is.
+pub fn hold(app: &AppHandle, fight: &Fight) -> Result<(), String> {
+    let file = format!("{}.json", fight.key);
+    let known = [queue_dir(app), ignored_dir(app)].into_iter().flatten().any(|d| d.join(&file).exists());
+    if known {
+        return Ok(());
+    }
+    write_fight(&fetched_dir(app).ok_or("no config folder")?, fight)
+}
+
+/// Moves the fights in `from` (the given keys, or all) to `to`.
+fn move_fights(app: &AppHandle, from: Option<PathBuf>, to: Option<PathBuf>, keys: Option<&[String]>) {
+    let (Some(from), Some(to)) = (from, to) else {
+        return;
+    };
+    for (json_path, fight) in fights_in(&from) {
+        if keys.is_some_and(|k| !k.contains(&fight.key)) {
+            continue;
+        }
+        let gz_path = json_path.with_extension("log.gz");
+        // The log first: a .json without its .log.gz is never uploaded.
+        let moved = std::fs::rename(&gz_path, to.join(format!("{}.log.gz", fight.key))).is_ok()
+            && std::fs::rename(&json_path, to.join(format!("{}.json", fight.key))).is_ok();
+        if !moved {
+            crate::debug_log::verbose(app, "forever_fight_queue", &format!("couldn't move fight {}", fight.key));
+        }
+    }
+}
+
+/// Moves fetched fights (the given keys, or all) into the upload queue and
+/// starts uploading.
+pub fn release(app: &AppHandle, keys: Option<Vec<String>>) {
+    move_fights(app, fetched_dir(app), queue_dir(app), keys.as_deref());
+    let _ = app.emit("forever-fights-changed", ());
+    upload_pending(app);
+}
+
+/// Ignore (the fights in `keys`, fetched or still queued) or bring ignored
+/// ones back to the fetched list.
+pub fn set_ignored(app: &AppHandle, keys: Vec<String>, ignored: bool) {
+    if ignored {
+        move_fights(app, fetched_dir(app), ignored_dir(app), Some(&keys));
+        move_fights(app, queue_dir(app), ignored_dir(app), Some(&keys));
+    } else {
+        move_fights(app, ignored_dir(app), fetched_dir(app), Some(&keys));
+    }
+    let _ = app.emit("forever-fights-changed", ());
+}
+
+fn write_fight(dir: &std::path::Path, fight: &Fight) -> Result<(), String> {
     if !safe_key(&fight.key) {
         return Err(format!("odd fight key {}", fight.key));
     }
-    let dir = queue_dir(app).ok_or("no config folder")?;
     let gz = crate::commands::gzip_text(&fight.raw)?;
     std::fs::write(dir.join(format!("{}.log.gz", fight.key)), gz).map_err(|e| e.to_string())?;
     let json = serde_json::to_string(fight).map_err(|e| e.to_string())?;
@@ -83,10 +158,12 @@ pub fn enqueue(app: &AppHandle, fight: &Fight) -> Result<(), String> {
 }
 
 fn pending(app: &AppHandle) -> Vec<(PathBuf, Fight)> {
-    let Some(dir) = queue_dir(app) else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    queue_dir(app).map(|d| fights_in(&d)).unwrap_or_default()
+}
+
+/// The fights stored in `dir`, oldest first.
+fn fights_in(dir: &std::path::Path) -> Vec<(PathBuf, Fight)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<(PathBuf, Fight)> = entries
@@ -106,6 +183,11 @@ fn pending(app: &AppHandle) -> Vec<(PathBuf, Fight)> {
 pub fn list(app: &AppHandle) -> ForeverFights {
     let mut fights: Vec<FightSummary> = RECENT.lock().unwrap().clone();
     fights.extend(pending(app).iter().map(|(_, f)| FightSummary::of(f, "pending")));
+    for (dir, status) in [(fetched_dir(app), "fetched"), (ignored_dir(app), "ignored")] {
+        if let Some(dir) = dir {
+            fights.extend(fights_in(&dir).iter().map(|(_, f)| FightSummary::of(f, status)));
+        }
+    }
     fights.sort_by_key(|f| std::cmp::Reverse(f.started_at_ms));
     ForeverFights {
         fights,

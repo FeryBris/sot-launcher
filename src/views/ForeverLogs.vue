@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import * as api from '../api'
 import { formatDateTime } from '../format'
-import { errorText } from '../store'
+import { errorText, setAutoUpload, store, withSignIn } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import type { ForeverEncounter, ForeverFight } from '../types'
 
@@ -10,10 +10,13 @@ const fights = ref<ForeverFight[]>([])
 const lastError = ref<string | null>(null)
 const loading = ref(true)
 const loadError = ref('')
-/** The boss being fought right now (cleared when its fight is queued). */
+/** The boss being fought right now (cleared when its fight is stored). */
 const live = ref<ForeverEncounter | null>(null)
-const importing = ref(false)
-const importResult = ref('')
+const fetching = ref(false)
+const fetchResult = ref('')
+const working = ref(false)
+/** Keys of the checked fights. */
+const checked = ref<Set<string>>(new Set())
 
 async function load() {
   loading.value = true
@@ -22,6 +25,9 @@ async function load() {
     const result = await api.getForeverFights()
     fights.value = result.fights
     lastError.value = result.lastError
+    // Drop checks of fights that left the waiting list.
+    const waitingKeys = new Set(waiting.value.map((f) => f.key))
+    checked.value = new Set([...checked.value].filter((k) => waitingKeys.has(k)))
   } catch (e) {
     loadError.value = errorText(e)
   } finally {
@@ -40,27 +46,72 @@ onMounted(async () => {
     live.value = encounter
   })
   await api.onForeverImportFinished((count) => {
-    importing.value = false
-    importResult.value = count > 0 ? `${count} fight(s) queued for upload.` : 'No new fights in the older logs.'
+    fetching.value = false
+    fetchResult.value = count > 0 ? `${count} fight(s) found - pick which to upload.` : 'No new fights in the older logs.'
     load()
   })
 })
 
+/** Not uploaded yet: fetched (waiting for the player) or queued. */
+const waiting = computed(() => fights.value.filter((f) => f.status === 'fetched' || f.status === 'pending'))
+const uploaded = computed(() => fights.value.filter((f) => f.status === 'uploaded'))
+const ignored = computed(() => fights.value.filter((f) => f.status === 'ignored'))
 const pendingCount = computed(() => fights.value.filter((f) => f.status === 'pending').length)
 
-async function importPast() {
-  importing.value = true
-  importResult.value = ''
+const allChecked = computed(() => waiting.value.length > 0 && checked.value.size === waiting.value.length)
+const someChecked = computed(() => checked.value.size > 0 && !allChecked.value)
+
+function toggleAll(on: boolean) {
+  checked.value = on ? new Set(waiting.value.map((f) => f.key)) : new Set()
+}
+
+function toggle(key: string, on: boolean) {
+  const next = new Set(checked.value)
+  if (on) next.add(key)
+  else next.delete(key)
+  checked.value = next
+}
+
+async function fetchOlder() {
+  fetching.value = true
+  fetchResult.value = ''
   try {
     await api.importForeverLogs()
   } catch (e) {
-    importing.value = false
-    importResult.value = errorText(e)
+    fetching.value = false
+    fetchResult.value = errorText(e)
   }
 }
 
-async function retry() {
-  await api.uploadForeverFights()
+async function run(action: () => Promise<void>) {
+  working.value = true
+  try {
+    await action()
+    checked.value = new Set()
+    await load()
+  } catch (e) {
+    fetchResult.value = errorText(e)
+  } finally {
+    working.value = false
+  }
+}
+
+function uploadChecked() {
+  const keys = [...checked.value]
+  withSignIn('Sign in with Discord to upload fights.', () => run(() => api.uploadForeverFights(keys)))
+}
+
+function uploadAll() {
+  withSignIn('Sign in with Discord to upload fights.', () => run(() => api.uploadForeverFights()))
+}
+
+function ignoreChecked() {
+  const keys = [...checked.value]
+  run(() => api.setForeverFightsIgnored(keys, true))
+}
+
+function unignore(key: string) {
+  run(() => api.setForeverFightsIgnored([key], false))
 }
 
 function duration(f: ForeverFight): string {
@@ -74,6 +125,12 @@ function bosses(f: ForeverFight): string {
 }
 
 const OUTCOME_TEXT = { kill: 'Kill', wipe: 'Wipe', incomplete: 'Incomplete' } as const
+const STATUS_TEXT = {
+  fetched: 'Not uploaded',
+  pending: 'Uploading',
+  ignored: 'Ignored',
+  uploaded: 'Uploaded',
+} as const
 </script>
 
 <template>
@@ -83,11 +140,11 @@ const OUTCOME_TEXT = { kill: 'Kill', wipe: 'Wipe', incomplete: 'Incomplete' } as
       <div class="header-actions">
         <button
           class="refresh-btn"
-          :disabled="importing"
-          title="Cuts the boss fights out of your older combat log files (each file once) and uploads them"
-          @click="importPast"
+          :disabled="fetching"
+          title="Reads the boss fights out of your older combat log files (each file once); you pick which to upload"
+          @click="fetchOlder"
         >
-          {{ importing ? 'Reading old logs…' : 'Upload older logs' }}
+          {{ fetching ? 'Reading old logs…' : 'Fetch older logs' }}
         </button>
         <button class="refresh-btn" :disabled="loading" @click="load">
           {{ loading ? 'Loading…' : 'Refresh' }}
@@ -100,27 +157,36 @@ const OUTCOME_TEXT = { kill: 'Kill', wipe: 'Wipe', incomplete: 'Incomplete' } as
           </p>
           <h3>Uploading</h3>
           <p>
-            Each fight uploads by itself as soon as it ends - a kill, a wipe, or
-            <strong>Incomplete</strong> when it ended without the game saying how (you left or
-            disconnected). Fights wait here while you're offline or signed out and go up later.
-            Everyone in the group uploads; the website keeps one copy.
+            With <strong>Upload live fights automatically</strong> on, each fight uploads as soon as
+            it ends - a kill, a wipe, or <strong>Incomplete</strong> when it ended without the game
+            saying how (you left or disconnected) - and the website shows the pull while it's going.
+            Off, fights wait in the list and nothing is sent until you upload them. Everyone in the
+            group uploads; the website keeps one copy.
           </p>
           <h3>Older logs</h3>
           <p>
-            <strong>Upload older logs</strong> reads your earlier combat log files once and uploads
-            the fights in them.
+            <strong>Fetch older logs</strong> reads your earlier combat log files once. Tick the
+            fights to upload, or <strong>Ignore</strong> the ones you don't want on the website.
           </p>
         </PageHelp>
       </div>
     </div>
 
-    <p v-if="importResult" class="hint">{{ importResult }}</p>
+    <label class="checkbox-row">
+      <input
+        type="checkbox"
+        :checked="!store.settings.autoUploadFightsOff"
+        @change="setAutoUpload('fights', ($event.target as HTMLInputElement).checked)"
+      />
+      Upload live fights automatically
+    </label>
+
+    <p v-if="fetchResult" class="hint">{{ fetchResult }}</p>
     <p v-if="live" class="live">
       Recording: <strong>{{ live.name }}</strong> - pull started {{ formatDateTime(new Date(live.startedAtMs)) }}
     </p>
     <p v-if="lastError && pendingCount > 0" class="hint error">
-      {{ pendingCount }} fight(s) waiting: {{ lastError }}
-      <button class="link-btn" @click="retry">Retry now</button>
+      {{ pendingCount }} fight(s) couldn't upload: {{ lastError }}
     </p>
 
     <p v-if="loadError" class="empty error">{{ loadError }}</p>
@@ -128,20 +194,83 @@ const OUTCOME_TEXT = { kill: 'Kill', wipe: 'Wipe', incomplete: 'Incomplete' } as
       No fights yet. Pull a boss in a raid or dungeon with the SoT addon enabled.
     </p>
 
-    <div v-else class="log-list">
-      <div v-for="f in fights" :key="f.key" class="log-card" :class="{ done: f.status === 'uploaded' }">
-        <div class="log-main">
-          <div class="log-title">
-            <span class="npc-name">{{ bosses(f) }}</span>
-            <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-          </div>
-          <div class="log-meta">
-            {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
+    <template v-else>
+      <template v-if="waiting.length">
+        <div class="toolbar">
+          <label class="check-all">
+            <input
+              type="checkbox"
+              :checked="allChecked"
+              :indeterminate="someChecked"
+              @change="toggleAll(($event.target as HTMLInputElement).checked)"
+            />
+            {{ checked.size > 0 ? `${checked.size} checked` : `Not uploaded (${waiting.length})` }}
+          </label>
+          <div class="toolbar-actions">
+            <button class="ghost-btn" :disabled="working || checked.size === 0" @click="ignoreChecked">Ignore</button>
+            <button class="ghost-btn" :disabled="working || checked.size === 0" @click="uploadChecked">
+              Upload checked{{ checked.size ? ` (${checked.size})` : '' }}
+            </button>
+            <button class="sync-btn" :disabled="working" @click="uploadAll">Upload all</button>
           </div>
         </div>
-        <span class="status">{{ f.status === 'uploaded' ? 'Uploaded' : 'Waiting to upload' }}</span>
-      </div>
-    </div>
+        <div class="log-list">
+          <label v-for="f in waiting" :key="f.key" class="log-card selectable">
+            <input
+              type="checkbox"
+              :checked="checked.has(f.key)"
+              @change="toggle(f.key, ($event.target as HTMLInputElement).checked)"
+            />
+            <div class="log-main">
+              <div class="log-title">
+                <span class="npc-name">{{ bosses(f) }}</span>
+                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+              </div>
+              <div class="log-meta">
+                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
+              </div>
+            </div>
+            <span class="status">{{ STATUS_TEXT[f.status] }}</span>
+          </label>
+        </div>
+      </template>
+
+      <template v-if="uploaded.length">
+        <h2 class="section-heading">Uploaded ({{ uploaded.length }})</h2>
+        <div class="log-list">
+          <div v-for="f in uploaded" :key="f.key" class="log-card done">
+            <div class="log-main">
+              <div class="log-title">
+                <span class="npc-name">{{ bosses(f) }}</span>
+                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+              </div>
+              <div class="log-meta">
+                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
+              </div>
+            </div>
+            <span class="status">{{ STATUS_TEXT[f.status] }}</span>
+          </div>
+        </div>
+      </template>
+
+      <template v-if="ignored.length">
+        <h2 class="section-heading">Ignored ({{ ignored.length }})</h2>
+        <div class="log-list">
+          <div v-for="f in ignored" :key="f.key" class="log-card done">
+            <div class="log-main">
+              <div class="log-title">
+                <span class="npc-name">{{ bosses(f) }}</span>
+                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+              </div>
+              <div class="log-meta">
+                {{ f.zone ?? 'Unknown zone' }} · {{ formatDateTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
+              </div>
+            </div>
+            <button class="ghost-btn" :disabled="working" @click="unignore(f.key)">Unignore</button>
+          </div>
+        </div>
+      </template>
+    </template>
   </div>
 </template>
 
@@ -190,13 +319,80 @@ h1 {
   color: var(--danger);
 }
 
-.link-btn {
-  background: none;
-  border: none;
-  color: var(--accent);
+.checkbox-row,
+.check-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.checkbox-row {
+  margin: 0 0 16px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 0 16px;
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ghost-btn {
+  background: transparent;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 14px;
   font-size: 12px;
   font-weight: 600;
-  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.ghost-btn:hover:not(:disabled) {
+  border-color: var(--accent-dim);
+  color: var(--text);
+}
+
+.sync-btn {
+  background: var(--accent);
+  color: #062028;
+  border: none;
+  border-radius: var(--radius);
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ghost-btn:disabled,
+.sync-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.section-heading {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 20px 0 10px;
+}
+
+input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
 }
 
 .live {
@@ -234,6 +430,14 @@ h1 {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px 16px;
+}
+
+.log-card.selectable {
+  cursor: pointer;
+}
+
+.log-card.selectable .log-main {
+  flex: 1;
 }
 
 .log-card.done {

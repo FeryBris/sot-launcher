@@ -187,6 +187,11 @@ pub struct Settings {
     pub auto_upload_characters_off: bool,
     #[serde(default)]
     pub auto_upload_roster_off: bool,
+    /// Forever's Logs view: live fights upload (and pull starts are
+    /// announced) as they happen unless this is set - then they wait in the
+    /// list with the fetched ones (forever_log_watcher::handle).
+    #[serde(default)]
+    pub auto_upload_fights_off: bool,
     /// Applies to every detected WTF/Account/<name> folder, not just one —
     /// a single WoW install can have several (shared PC, multiple
     /// accounts), and each is synced to its own cloud slot (see

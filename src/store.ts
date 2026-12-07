@@ -115,6 +115,7 @@ export const store = reactive<Store>({
     isCouncil: false,
     isGuildMaster: false,
     autoUploadCharactersOff: false,
+    autoUploadFightsOff: false,
     autoUploadRosterOff: false,
     wtfSyncAutoPull: false,
     wtfSyncAutoPush: false,
@@ -705,9 +706,9 @@ export function isRosterUploader(): boolean {
 
 /** The Sync page's "Upload automatically" switch for a section; turning it
  *  on uploads what's waiting straight away. */
-export async function setAutoUpload(section: 'characters' | 'roster', enabled: boolean) {
+export async function setAutoUpload(section: 'characters' | 'roster' | 'fights', enabled: boolean) {
   store.settings = await api.setAutoUpload(section, enabled)
-  if (enabled) void autoSyncGuild()
+  if (enabled && section !== 'fights') void autoSyncGuild()
 }
 
 /** Opens the guild site's Discord sign-in in the system browser; the result

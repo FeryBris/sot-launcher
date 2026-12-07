@@ -364,8 +364,9 @@ pub fn get_forever_fights(app: AppHandle) -> crate::forever_fight_queue::Forever
     crate::forever_fight_queue::list(&app)
 }
 
-/// Queues the fights from Forever's older session logs (not yet imported
-/// ones); `forever-import-finished` reports how many.
+/// Fetches the fights from Forever's older session logs (not yet fetched
+/// ones) and holds them for the player; `forever-import-finished` reports
+/// how many.
 #[tauri::command]
 pub fn import_forever_logs(app: AppHandle) -> Result<(), String> {
     let s = settings::load_settings(&app)?;
@@ -376,10 +377,19 @@ pub fn import_forever_logs(app: AppHandle) -> Result<(), String> {
     crate::forever_log_watcher::import_past_logs(&app, Path::new(&path))
 }
 
-/// Retries the queued Forever fights now instead of at the next minute.
+/// Ignores Forever fights (never uploaded, not fetched again) or brings
+/// ignored ones back.
 #[tauri::command]
-pub fn upload_forever_fights(app: AppHandle) {
-    crate::forever_fight_queue::upload_pending(&app);
+pub fn set_forever_fights_ignored(app: AppHandle, keys: Vec<String>, ignored: bool) {
+    crate::forever_fight_queue::set_ignored(&app, keys, ignored);
+}
+
+/// Uploads Forever fights now: the fetched ones in `keys` (all fetched ones
+/// when None) join the queue, and the queue uploads (live fights included -
+/// a retry instead of waiting for the next minute).
+#[tauri::command]
+pub fn upload_forever_fights(app: AppHandle, keys: Option<Vec<String>>) {
+    crate::forever_fight_queue::release(&app, keys);
 }
 
 /// Switches the whole launcher to `client` (see Settings::switch_client) and
@@ -1448,14 +1458,15 @@ pub async fn fetch_launcher_me(app: AppHandle, state: State<'_, AppState>) -> Re
     crate::debug_log::log_on_err(&app, "fetch_launcher_me", result)
 }
 
-/// The Sync page's "Upload automatically" switch for a section
-/// ("characters" or "roster"), saved for the active game.
+/// An "Upload automatically" switch: the Sync page's sections ("characters",
+/// "roster", saved for the active game) and Forever's live fights ("fights").
 #[tauri::command]
 pub fn set_auto_upload(app: AppHandle, section: String, enabled: bool) -> Result<Settings, String> {
     let mut s = settings::load_settings(&app)?;
     match section.as_str() {
         "characters" => s.auto_upload_characters_off = !enabled,
         "roster" => s.auto_upload_roster_off = !enabled,
+        "fights" => s.auto_upload_fights_off = !enabled,
         other => return Err(format!("unknown sync section: {other}")),
     }
     settings::save_settings(&app, &s)?;

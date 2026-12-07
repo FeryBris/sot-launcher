@@ -121,9 +121,19 @@ fn now_ms() -> i64 {
     crate::sync_log::now_ms()
 }
 
-/// Acts on what the tracker reported. `live`: announce pull starts (only
-/// for the followed log, never a backlog import).
+/// Acts on what the tracker reported. `live` (the followed log) with
+/// automatic upload on (the default): pull starts are announced and fights
+/// queued for upload. Otherwise - fetched from an older log, or the player
+/// turned automatic upload off - fights are held for the player to pick,
+/// and nothing is sent.
 fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
+    if events.is_empty() {
+        return;
+    }
+    let live = live
+        && !crate::settings::load_settings(app)
+            .map(|s| s.auto_upload_fights_off)
+            .unwrap_or(false);
     let mut queued = false;
     for event in events {
         match event {
@@ -134,7 +144,12 @@ fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
                 }
             }
             FightEvent::Finished(fight) => {
-                match forever_fight_queue::enqueue(app, &fight) {
+                let stored = if live {
+                    forever_fight_queue::enqueue(app, &fight)
+                } else {
+                    forever_fight_queue::hold(app, &fight)
+                };
+                match stored {
                     Ok(()) => queued = true,
                     Err(e) => crate::debug_log::verbose(app, "forever_fight_queue", &e),
                 }
@@ -143,7 +158,9 @@ fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
     }
     if queued {
         let _ = app.emit("forever-fights-changed", ());
-        forever_fight_queue::upload_pending(app);
+        if live {
+            forever_fight_queue::upload_pending(app);
+        }
     }
 }
 
@@ -252,10 +269,11 @@ fn imported_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Cuts the fights out of every older session log (not a recent newest one,
-/// which the live watcher reads) and queues them - for logs from before the Companion
-/// recorded, e.g. testing on past dungeon runs. A log imported once is
+/// which the live watcher reads) and holds them for the player to pick and
+/// upload - for logs from before the Companion recorded, e.g. past dungeon
+/// runs. A log imported once is
 /// skipped next time. Runs in the background; emits
-/// `forever-import-finished` with the number of fights queued.
+/// `forever-import-finished` with the number of fights found.
 pub fn import_past_logs(app: &AppHandle, game_path: &Path) -> Result<(), String> {
     if IMPORTING.swap(true, Ordering::SeqCst) {
         return Err("an import is already running".to_string());

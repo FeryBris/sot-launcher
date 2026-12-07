@@ -44,8 +44,8 @@ export function fetchLauncherMe(): Promise<LauncherMe> {
   return invoke('fetch_launcher_me')
 }
 
-/** The Sync page's "Upload automatically" switch for a section. */
-export function setAutoUpload(section: 'characters' | 'roster', enabled: boolean): Promise<Settings> {
+/** An "Upload automatically" switch: a Sync page section, or Forever's live fights. */
+export function setAutoUpload(section: 'characters' | 'roster' | 'fights', enabled: boolean): Promise<Settings> {
   return invoke('set_auto_upload', { section, enabled })
 }
 
@@ -246,14 +246,21 @@ export function getForeverFights(): Promise<ForeverFights> {
   return invoke('get_forever_fights')
 }
 
-/** Queues the fights from Forever's older session logs (each log once). */
+/** Fetches the fights from Forever's older session logs (each log once);
+ *  they wait in the list until uploaded. */
 export function importForeverLogs(): Promise<void> {
   return invoke('import_forever_logs')
 }
 
-/** Retries the queued Forever fights now. */
-export function uploadForeverFights(): Promise<void> {
-  return invoke('upload_forever_fights')
+/** Uploads the given waiting fights (all when no keys), and retries the
+ *  queue. */
+export function uploadForeverFights(keys?: string[]): Promise<void> {
+  return invoke('upload_forever_fights', { keys: keys ?? null })
+}
+
+/** Ignores fights (never uploaded) or brings ignored ones back. */
+export function setForeverFightsIgnored(keys: string[], ignored: boolean): Promise<void> {
+  return invoke('set_forever_fights_ignored', { keys, ignored })
 }
 
 /** A fight was queued or uploaded, or the upload error changed. */
@@ -266,7 +273,7 @@ export function onForeverPullStarted(handler: (e: ForeverEncounter) => void): Pr
   return listen<ForeverEncounter>('forever-pull-started', (event) => handler(event.payload))
 }
 
-/** A past-logs import finished; the payload is the number of fights queued. */
+/** A fetch of older logs finished; the payload is the number of fights found. */
 export function onForeverImportFinished(handler: (fights: number) => void): Promise<UnlistenFn> {
   return listen<number>('forever-import-finished', (event) => handler(event.payload))
 }

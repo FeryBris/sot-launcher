@@ -53,6 +53,8 @@ export interface Settings {
   isGuildMaster: boolean
   /** "Upload automatically" turned off for a Sync section (missing = on). */
   autoUploadCharactersOff: boolean
+  /** Forever: live fights wait in the Logs list instead of uploading. */
+  autoUploadFightsOff: boolean
   autoUploadRosterOff: boolean
   /** Applies to every detected WTF/Account/<name> folder, not just one —
    *  each account syncs to its own cloud slot rather than picking one as
@@ -464,7 +466,9 @@ export interface ForeverFight {
   endedAtMs: number
   outcome: 'kill' | 'wipe' | 'incomplete'
   encounters: ForeverEncounter[]
-  status: 'pending' | 'uploaded'
+  /** fetched: waiting for the player (older log, or automatic upload off);
+   *  pending: queued, uploading by itself. */
+  status: 'fetched' | 'pending' | 'ignored' | 'uploaded'
 }
 
 export interface ForeverFights {
