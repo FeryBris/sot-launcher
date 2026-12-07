@@ -3,6 +3,7 @@ import * as api from './api'
 import { isWindows } from './platform'
 import type {
   AddonEntry,
+  AddonStateEntry,
   GameClient,
   GuildRosterData,
   SyncedCharacter,
@@ -1140,6 +1141,34 @@ export async function syncNow() {
   }
 }
 
+/** Compares dotted versions ("0.9.0" vs "0.4.1") part by part as numbers;
+ *  null when either has a part that isn't a number (can't tell). */
+export function compareVersions(a: string, b: string): number | null {
+  const pa = a.trim().replace(/^v/i, '').split('.')
+  const pb = b.trim().replace(/^v/i, '').split('.')
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = Number(pa[i] ?? '0')
+    const y = Number(pb[i] ?? '0')
+    if (Number.isNaN(x) || Number.isNaN(y)) return null
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
+}
+
+/** The installed (or last installed) version is newer than the site's: a
+ *  sync leaves it alone rather than "updating" to an older one (sync.rs
+ *  does the same) - e.g. an addon replaced by a newer one the site doesn't
+ *  offer yet. */
+export function isNewerInstalled(addon: AddonEntry, installed: AddonStateEntry | undefined): boolean {
+  return !!installed && compareVersions(installed.version, addon.version) === 1
+}
+
+/** A sync would download this addon. */
+function needsDownload(addon: AddonEntry, installed: AddonStateEntry | undefined): boolean {
+  if (isNewerInstalled(addon, installed)) return false
+  return !installed || installed.disabled || !installed.filesPresent || installed.sha256 !== addon.sha256
+}
+
 /** Total items a sync would touch — downloads AND addons just waiting to be
  *  moved to .DisabledAddons after being unchecked. Drives whether Play
  *  auto-syncs first; not what the "Update (N)" button label should show,
@@ -1151,7 +1180,7 @@ export function pendingCount(): number {
   for (const addon of store.manifest.addons) {
     const installed = store.installed.addons[addon.name]
     if (isAddonWanted(addon)) {
-      if (!installed || installed.disabled || !installed.filesPresent || installed.sha256 !== addon.sha256) {
+      if (needsDownload(addon, installed)) {
         count++
       }
     } else if (installed && !installed.disabled) {
@@ -1176,7 +1205,7 @@ export function pendingUpdateCount(): number {
   for (const addon of store.manifest.addons) {
     if (!isAddonWanted(addon)) continue
     const installed = store.installed.addons[addon.name]
-    if (!installed || installed.disabled || !installed.filesPresent || installed.sha256 !== addon.sha256) {
+    if (needsDownload(addon, installed)) {
       count++
     }
   }

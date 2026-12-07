@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { confirmDelete, confirmDisable, deleteAddonNow, isAddonWanted, setAddonEnabled, store } from '../store'
+import { confirmDelete, confirmDisable, deleteAddonNow, isAddonWanted, isNewerInstalled, setAddonEnabled, store } from '../store'
 import type { AddonEntry } from '../types'
 
 const props = defineProps<{ addon: AddonEntry }>()
@@ -13,8 +13,11 @@ const installed = computed(() => store.installed?.addons[props.addon.name])
 // sha256 is what actually decides whether a sync would re-download this addon
 // (see sync_addons in Rust); the .toc "version" is separate, author-controlled
 // text that doesn't always get bumped, so it's shown but not used for this check.
-const status = computed<'synced' | 'pending' | 'removing' | 'off'>(() => {
+const status = computed<'synced' | 'pending' | 'newer' | 'removing' | 'off'>(() => {
   if (wanted.value) {
+    // Never an "update" to an older version (see isNewerInstalled).
+    if (isNewerInstalled(props.addon, installed.value)) return 'newer'
+
     const upToDate = !!installed.value && installed.value.filesPresent && installed.value.sha256 === props.addon.sha256
     return upToDate ? 'synced' : 'pending'
   }
@@ -33,6 +36,7 @@ const installedVersionMismatch = computed(
 const statusLabel: Record<typeof status.value, string> = {
   synced: 'Synced',
   pending: 'Pending',
+  newer: 'Newer installed',
   removing: 'Will disable',
   off: 'Off',
 }

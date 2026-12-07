@@ -19,6 +19,22 @@ pub fn is_sot_addon(name: &str) -> bool {
     name.starts_with("SoT")
 }
 
+/// `a` is a newer dotted version than `b` ("0.9.0" > "0.4.1"), compared
+/// part by part as numbers. False when either has a non-numeric part (can't
+/// tell - the sha256 check decides as before).
+fn version_is_newer(a: &str, b: &str) -> bool {
+    let parse = |v: &str| -> Option<Vec<u64>> {
+        v.trim().trim_start_matches(['v', 'V']).split('.').map(|p| p.parse().ok()).collect()
+    };
+    let (Some(mut a), Some(mut b)) = (parse(a), parse(b)) else {
+        return false;
+    };
+    let len = a.len().max(b.len());
+    a.resize(len, 0);
+    b.resize(len, 0);
+    a > b
+}
+
 /// A developer's game folder under git (e.g. the Forever addons repo, which
 /// is the `_forever_` folder itself): the SoT addon folders in it are the
 /// working copy, newer than anything the site serves. Sync must never
@@ -700,6 +716,21 @@ pub async fn sync_addons(
                 // disabled copy and fall through to a fresh download below.
                 remove_addon_files(&disabled_dir, &prev.files);
             }
+        }
+
+        // The version installed (or last installed) is newer than the
+        // site's: leave it rather than "update" to an older one - e.g. an
+        // addon the site hasn't caught up with, or one replaced by a newer
+        // addon (SoTCharacterSync 0.9.0 -> SoT) while the site still offers 0.4.1.
+        if let Some(prev) = prev.as_ref().filter(|e| version_is_newer(&e.version, &addon.version)) {
+            crate::debug_log::info(
+                app,
+                "sync_addons",
+                &format!("{} left alone: v{} is newer than the site's v{}", addon.name, prev.version, addon.version),
+            );
+            result.skipped.push(addon.name.clone());
+            emit_progress(app, &addon.name, "done", idx + 1, total, Some("newer version installed, left alone".to_string()));
+            continue;
         }
 
         let up_to_date = prev.as_ref().is_some_and(|e| {
