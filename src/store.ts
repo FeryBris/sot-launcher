@@ -426,6 +426,8 @@ export async function init() {
     void refreshMe()
     void autoSyncGuild()
     void refreshMyLoot()
+    // The addon list depends on the player's rank (officer / GM addons).
+    void refreshManifest()
   })
   discordPairErrorUnlisten = await api.onDiscordPairError((message) => {
     store.discordError = message
@@ -730,6 +732,7 @@ export async function signOutDiscord() {
     store.siteRoster = null
     store.meFetchedAt = null
     store.meKnown = false
+    void refreshManifest()
   } catch (e) {
     store.discordError = String(e)
   }

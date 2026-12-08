@@ -607,12 +607,18 @@ async fn fetch_manifest_inner(app: &AppHandle, state: &State<'_, AppState>) -> R
         "{}/manifest",
         crate::config::api_base_url()
     );
-    let req = state
+    let mut req = state
         .http
         .get(&url)
         .query(&[("client", client.as_str())])
         .headers(crate::config::api_headers())
         .header("Accept", "application/json");
+    // Signed in: the site adds the addons for the player's rank (SoT_EPGP
+    // for officers, SoT_Guild for the guild master). Signed out: the
+    // members' list.
+    if let Some(token) = crate::keychain::get_token().filter(|t| !t.is_empty()) {
+        req = req.bearer_auth(token);
+    }
     let resp = req.send().await.map_err(|e| e.to_string())?;
     let resp = crate::api_error::ensure_ok(resp, "fetching the addon list").await?;
     let body = resp.text().await.map_err(|e| e.to_string())?;
