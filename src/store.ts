@@ -709,6 +709,8 @@ export function isRosterUploader(): boolean {
 export async function setAutoUpload(section: 'characters' | 'roster' | 'fights', enabled: boolean) {
   store.settings = await api.setAutoUpload(section, enabled)
   if (enabled && section !== 'fights') void autoSyncGuild()
+  // Fights waiting for the player go up too: on = everything syncs.
+  if (enabled && section === 'fights') void api.uploadForeverFights().catch(() => {})
 }
 
 /** Opens the guild site's Discord sign-in in the system browser; the result

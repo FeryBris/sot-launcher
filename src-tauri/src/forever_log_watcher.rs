@@ -121,30 +121,30 @@ fn now_ms() -> i64 {
     crate::sync_log::now_ms()
 }
 
-/// Acts on what the tracker reported. `live` (the followed log) with
-/// automatic upload on (the default): pull starts are announced and fights
-/// queued for upload. Otherwise - fetched from an older log, or the player
-/// turned automatic upload off - fights are held for the player to pick,
-/// and nothing is sent.
+/// Acts on what the tracker reported. With automatic upload on (the
+/// default) fights are queued for upload - live ones and those fetched from
+/// older logs alike (owner, 2026-12-08: "it would sync everything") - and a
+/// live pull's start is announced. With it off, fights are held for the
+/// player to upload or ignore, and nothing is sent.
 fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
     if events.is_empty() {
         return;
     }
-    let live = live
-        && !crate::settings::load_settings(app)
-            .map(|s| s.auto_upload_fights_off)
-            .unwrap_or(false);
+    let auto = !crate::settings::load_settings(app)
+        .map(|s| s.auto_upload_fights_off)
+        .unwrap_or(false);
+    let announce = live && auto;
     let mut queued = false;
     for event in events {
         match event {
             FightEvent::PullStarted { encounter, zone } => {
-                if live && now_ms() - encounter.started_at_ms < LIVE_WINDOW_MS {
+                if announce && now_ms() - encounter.started_at_ms < LIVE_WINDOW_MS {
                     let _ = app.emit("forever-pull-started", &encounter);
                     forever_fight_queue::announce_pull(app, &encounter, zone);
                 }
             }
             FightEvent::Finished(fight) => {
-                let stored = if live {
+                let stored = if auto {
                     forever_fight_queue::enqueue(app, &fight)
                 } else {
                     forever_fight_queue::hold(app, &fight)
@@ -158,7 +158,7 @@ fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
     }
     if queued {
         let _ = app.emit("forever-fights-changed", ());
-        if live {
+        if auto {
             forever_fight_queue::upload_pending(app);
         }
     }
@@ -282,9 +282,9 @@ pub fn clean_up(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Cuts the fights out of every older session log (not a recent newest one,
-/// which the live watcher reads) and holds them for the player to pick and
-/// upload - for logs from before the Companion recorded, e.g. past dungeon
-/// runs. A log imported once is
+/// which the live watcher reads) - for logs from before the Companion
+/// recorded, e.g. past dungeon runs. Queued for upload with automatic
+/// upload on, else held for the player (handle). A log imported once is
 /// skipped next time. Runs in the background; emits
 /// `forever-import-finished` with the number of fights found.
 pub fn import_past_logs(app: &AppHandle, game_path: &Path) -> Result<(), String> {

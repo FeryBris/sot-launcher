@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import * as api from '../api'
-import { dayKey, formatDateTime, formatDayHeading, formatTime } from '../format'
+import { formatDayHeading, formatTime } from '../format'
 import { confirmCleanUpFights, errorText, setAutoUpload, store, withSignIn } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import type { ForeverEncounter, ForeverFight } from '../types'
+
+// Logs (owner, 2026-12-08): a compact card per run - one trip through a
+// dungeon or raid - with its kills / wipes and one upload status; a click
+// shows its pulls. The run going on now is on top, open, with every boss
+// known for that instance marked killed / wipe / in progress / not yet.
 
 const fights = ref<ForeverFight[]>([])
 const lastError = ref<string | null>(null)
@@ -15,8 +20,15 @@ const live = ref<ForeverEncounter | null>(null)
 const fetching = ref(false)
 const fetchResult = ref('')
 const working = ref(false)
-/** Keys of the checked fights. */
-const checked = ref<Set<string>>(new Set())
+const expanded = ref<Set<string>>(new Set())
+/** Ticks, so a run stops being "now" without a reload. */
+const now = ref(Date.now())
+let ticker: ReturnType<typeof setInterval> | undefined
+
+/** Pulls further apart than this start a new run (as the website's dungeon runs). */
+const RUN_GAP_MS = 60 * 60 * 1000
+/** The newest run counts as going on until this long after its last pull. */
+const ONGOING_MS = 30 * 60 * 1000
 
 async function load() {
   loading.value = true
@@ -25,9 +37,6 @@ async function load() {
     const result = await api.getForeverFights()
     fights.value = result.fights
     lastError.value = result.lastError
-    // Drop checks of fights that left the waiting list.
-    const waitingKeys = new Set(waiting.value.map((f) => f.key))
-    checked.value = new Set([...checked.value].filter((k) => waitingKeys.has(k)))
   } catch (e) {
     loadError.value = errorText(e)
   } finally {
@@ -36,6 +45,7 @@ async function load() {
 }
 
 onMounted(async () => {
+  ticker = setInterval(() => (now.value = Date.now()), 30_000)
   await load()
   // This view stays mounted (v-show) for the app's lifetime: no unlisten.
   await api.onForeverFightsChanged(() => {
@@ -47,30 +57,21 @@ onMounted(async () => {
   })
   await api.onForeverImportFinished((count) => {
     fetching.value = false
-    fetchResult.value = count > 0 ? `${count} fight(s) found - pick which to upload.` : 'No new fights in the older logs.'
+    fetchResult.value =
+      count === 0
+        ? 'No new fights in the older logs.'
+        : store.settings.autoUploadFightsOff
+          ? `${count} fight(s) found - upload or ignore them below.`
+          : `${count} fight(s) found - uploading.`
     load()
   })
 })
 
-/** Not uploaded yet: fetched (waiting for the player) or queued. */
-const waiting = computed(() => fights.value.filter((f) => f.status === 'fetched' || f.status === 'pending'))
-const uploaded = computed(() => fights.value.filter((f) => f.status === 'uploaded'))
+onUnmounted(() => clearInterval(ticker))
+
+const isWaiting = (f: ForeverFight) => f.status === 'fetched'
+const waitingCount = computed(() => fights.value.filter(isWaiting).length)
 const ignored = computed(() => fights.value.filter((f) => f.status === 'ignored'))
-const pendingCount = computed(() => fights.value.filter((f) => f.status === 'pending').length)
-
-const allChecked = computed(() => waiting.value.length > 0 && checked.value.size === waiting.value.length)
-const someChecked = computed(() => checked.value.size > 0 && !allChecked.value)
-
-function toggleAll(on: boolean) {
-  checked.value = on ? new Set(waiting.value.map((f) => f.key)) : new Set()
-}
-
-function toggle(key: string, on: boolean) {
-  const next = new Set(checked.value)
-  if (on) next.add(key)
-  else next.delete(key)
-  checked.value = next
-}
 
 async function fetchOlder() {
   fetching.value = true
@@ -87,7 +88,6 @@ async function run(action: () => Promise<void>) {
   working.value = true
   try {
     await action()
-    checked.value = new Set()
     await load()
   } catch (e) {
     fetchResult.value = errorText(e)
@@ -96,101 +96,153 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-function uploadChecked() {
-  const keys = [...checked.value]
+function upload(keys?: string[]) {
   withSignIn('Sign in with Discord to upload fights.', () => run(() => api.uploadForeverFights(keys)))
 }
 
-function uploadAll() {
-  withSignIn('Sign in with Discord to upload fights.', () => run(() => api.uploadForeverFights()))
-}
-
-function ignoreChecked() {
-  const keys = [...checked.value]
-  run(() => api.setForeverFightsIgnored(keys, true))
+function ignore(keys: string[], on: boolean) {
+  run(() => api.setForeverFightsIgnored(keys, on))
 }
 
 async function cleanUp() {
-  const count = waiting.value.length + ignored.value.length
+  const count = waitingCount.value + ignored.value.length
   if (!(await confirmCleanUpFights(count))) return
   fetchResult.value = ''
   await run(() => api.cleanUpForeverFights())
 }
 
-function unignore(key: string) {
-  run(() => api.setForeverFightsIgnored([key], false))
+interface Run {
+  key: string
+  zone: string
+  instanceId: number | null
+  fights: ForeverFight[]
+  startMs: number
+  endMs: number
 }
 
-/** One instance on one day: its pulls in time order. */
-interface InstanceColumn {
-  zone: string
-  fights: ForeverFight[]
-}
-interface DayGroup {
-  key: string
-  heading: string
-  columns: InstanceColumn[]
+const instanceOf = (f: ForeverFight) => f.encounters[0]?.instanceId ?? null
+
+/** Runs, newest first: the same instance, pulls under RUN_GAP_MS apart. */
+const runs = computed<Run[]>(() => {
+  const sorted = [...fights.value].sort((a, b) => a.startedAtMs - b.startedAtMs)
+  const open = new Map<string, Run>()
+  const all: Run[] = []
+  for (const f of sorted) {
+    const zone = f.zone ?? 'Unknown zone'
+    const current = open.get(zone)
+    if (current && f.startedAtMs - current.endMs < RUN_GAP_MS) {
+      current.fights.push(f)
+      current.endMs = Math.max(current.endMs, f.endedAtMs)
+      continue
+    }
+    const fresh: Run = {
+      key: f.key,
+      zone,
+      instanceId: instanceOf(f),
+      fights: [f],
+      startMs: f.startedAtMs,
+      endMs: f.endedAtMs,
+    }
+    open.set(zone, fresh)
+    all.push(fresh)
+  }
+  return all.sort((a, b) => b.startMs - a.startMs)
+})
+
+/**
+ * The run going on now: the one the live pull belongs to, or the newest
+ * one if its last pull ended under ONGOING_MS ago. A live pull in an
+ * instance with no fight yet gets an empty run of its own.
+ */
+const ongoing = computed<Run | null>(() => {
+  const l = live.value
+  if (l) {
+    const same = runs.value.find((r) => r.instanceId === l.instanceId && now.value - r.endMs < RUN_GAP_MS)
+    if (same) return same
+    const named = fights.value.find((f) => instanceOf(f) === l.instanceId)?.zone
+    return { key: 'live', zone: named ?? 'Current instance', instanceId: l.instanceId, fights: [], startMs: l.startedAtMs, endMs: l.startedAtMs }
+  }
+  const newest = runs.value[0]
+  return newest && now.value - newest.endMs < ONGOING_MS ? newest : null
+})
+
+const pastRuns = computed(() => runs.value.filter((r) => r.key !== ongoing.value?.key))
+
+interface BossRow {
+  name: string
+  state: 'killed' | 'wipe' | 'live' | 'not-yet'
+  wipes: number
 }
 
 /**
- * Date blocks (newest day first), each with a column per instance in the
- * order they were entered that day (owner, 2026-12-08). Every fight is in
- * it - not uploaded, uploaded and ignored - marked by its status.
+ * Every boss seen in this instance in any run (in the order they're
+ * usually fought), with this run's state for each.
  */
-const days = computed<DayGroup[]>(() => {
-  const byDay = new Map<string, ForeverFight[]>()
-  for (const f of fights.value) {
-    const key = dayKey(new Date(f.startedAtMs))
-    if (!byDay.has(key)) byDay.set(key, [])
-    byDay.get(key)!.push(f)
-  }
-  return [...byDay.entries()]
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([key, dayFights]) => {
-      dayFights.sort((a, b) => a.startedAtMs - b.startedAtMs)
-      const columns = new Map<string, ForeverFight[]>()
-      for (const f of dayFights) {
-        const zone = f.zone ?? 'Unknown zone'
-        if (!columns.has(zone)) columns.set(zone, [])
-        columns.get(zone)!.push(f)
-      }
-      return {
-        key,
-        heading: formatDayHeading(new Date(dayFights[0].startedAtMs)),
-        columns: [...columns.entries()].map(([zone, list]) => ({ zone, fights: list })),
-      }
+function bossRows(run: Run): BossRow[] {
+  const order = new Map<string, number[]>()
+  for (const r of runs.value.filter((x) => x.instanceId === run.instanceId)) {
+    const names = r.fights.flatMap((f) => f.encounters.map((e) => e.name))
+    ;[...new Set(names)].forEach((name, i) => {
+      if (!order.has(name)) order.set(name, [])
+      order.get(name)!.push(i / Math.max(1, names.length))
     })
-})
-
-const isWaiting = (f: ForeverFight) => f.status === 'fetched' || f.status === 'pending'
-
-/** A column's own checkbox: its fights not uploaded yet. */
-function columnWaiting(column: InstanceColumn): ForeverFight[] {
-  return column.fights.filter(isWaiting)
-}
-
-function columnState(column: InstanceColumn): 'all' | 'some' | 'none' {
-  const keys = columnWaiting(column).map((f) => f.key)
-  const n = keys.filter((k) => checked.value.has(k)).length
-  return n === 0 ? 'none' : n === keys.length ? 'all' : 'some'
-}
-
-function toggleColumn(column: InstanceColumn, on: boolean) {
-  const next = new Set(checked.value)
-  for (const f of columnWaiting(column)) {
-    if (on) next.add(f.key)
-    else next.delete(f.key)
   }
-  checked.value = next
+  if (live.value && !order.has(live.value.name)) order.set(live.value.name, [1])
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+  const names = [...order.entries()].sort((a, b) => avg(a[1]) - avg(b[1])).map(([n]) => n)
+
+  return names.map((name) => {
+    const encounters = run.fights.flatMap((f) => f.encounters).filter((e) => e.name === name)
+    const wipes = encounters.filter((e) => e.success === false).length
+    const killed = encounters.some((e) => e.success === true)
+    const isLive = live.value?.name === name && run === ongoing.value
+    return { name, wipes, state: isLive ? 'live' : killed ? 'killed' : wipes ? 'wipe' : 'not-yet' }
+  })
 }
 
-function columnSummary(column: InstanceColumn): string {
-  const kills = column.fights.filter((f) => f.outcome === 'kill').length
-  const wipes = column.fights.filter((f) => f.outcome === 'wipe').length
-  const first = formatTime(new Date(column.fights[0].startedAtMs))
-  const last = formatTime(new Date(column.fights[column.fights.length - 1].endedAtMs))
-  return `${first}–${last} · ${kills} kill${kills === 1 ? '' : 's'}${wipes ? ` · ${wipes} wipe${wipes === 1 ? '' : 's'}` : ''}`
+const BOSS_STATE_TEXT = { killed: 'Killed', wipe: 'Wipe', live: 'In progress', 'not-yet': 'Not yet' } as const
+
+function bossStateText(row: BossRow): string {
+  if (row.state === 'killed' && row.wipes) return `Killed (${row.wipes} wipe${row.wipes === 1 ? '' : 's'})`
+  if (row.state === 'wipe' && row.wipes > 1) return `${row.wipes} wipes`
+  return BOSS_STATE_TEXT[row.state]
 }
+
+/** One upload status for the whole run. */
+function uploadState(run: Run): { text: string; tone: 'ok' | 'busy' | 'warn' | 'error' | 'dim' } {
+  const n = (status: ForeverFight['status']) => run.fights.filter((f) => f.status === status).length
+  const pending = n('pending')
+  const fetched = n('fetched')
+  if (pending) {
+    return lastError.value
+      ? { text: `Upload failed, retrying (${pending})`, tone: 'error' }
+      : { text: `Uploading ${pending}…`, tone: 'busy' }
+  }
+  if (fetched) return { text: `${fetched} not uploaded`, tone: 'warn' }
+  if (run.fights.length && n('ignored') === run.fights.length) return { text: 'Ignored', tone: 'dim' }
+  if (!run.fights.length) return { text: 'Recording', tone: 'busy' }
+  return { text: 'Uploaded', tone: 'ok' }
+}
+
+function summary(run: Run): string {
+  const kills = run.fights.filter((f) => f.outcome === 'kill').length
+  const wipes = run.fights.filter((f) => f.outcome === 'wipe').length
+  const span =
+    run.fights.length > 0
+      ? `${formatTime(new Date(run.startMs))}–${formatTime(new Date(run.endMs))}`
+      : formatTime(new Date(run.startMs))
+  return `${span} · ${kills} kill${kills === 1 ? '' : 's'}${wipes ? ` · ${wipes} wipe${wipes === 1 ? '' : 's'}` : ''}`
+}
+
+function toggle(run: Run) {
+  const next = new Set(expanded.value)
+  if (next.has(run.key)) next.delete(run.key)
+  else next.add(run.key)
+  expanded.value = next
+}
+
+const keysWith = (run: Run, status: ForeverFight['status']) =>
+  run.fights.filter((f) => f.status === status).map((f) => f.key)
 
 function duration(f: ForeverFight): string {
   const sec = Math.round((f.endedAtMs - f.startedAtMs) / 1000)
@@ -222,16 +274,24 @@ function statusText(f: ForeverFight): string {
       <h1>Logs</h1>
       <div class="header-actions">
         <button
+          v-if="waitingCount > 0"
+          class="sync-btn"
+          :disabled="working"
+          @click="upload()"
+        >
+          Upload all ({{ waitingCount }})
+        </button>
+        <button
           class="refresh-btn"
           :disabled="fetching"
-          title="Reads the boss fights out of your older combat log files (each file once); you pick which to upload"
+          title="Reads the boss fights out of your older combat log files (each file once)"
           @click="fetchOlder"
         >
           {{ fetching ? 'Reading old logs…' : 'Fetch older logs' }}
         </button>
         <button
           class="refresh-btn"
-          :disabled="working || fetching || (waiting.length === 0 && ignored.length === 0 && !lastError)"
+          :disabled="working || fetching || (waitingCount === 0 && ignored.length === 0 && !lastError)"
           title="Deletes the fights not uploaded and forgets which older logs were fetched (uploaded fights stay)"
           @click="cleanUp"
         >
@@ -247,22 +307,21 @@ function statusText(f: ForeverFight): string {
             turns combat logging on inside instances, so there's nothing to switch on.
           </p>
           <p>
-            Pulls are grouped by day, newest first, with a column for each raid or dungeon you
-            were in that day. A column's checkbox picks all its pulls not uploaded yet; uploaded
-            and ignored pulls stay in their column, greyed out.
+            A card per run - one trip through a dungeon or raid - newest first, with its kills,
+            wipes and upload status. Click a card for its pulls. The run you're in now is on top,
+            open, with every boss known for that instance: killed, wipe, in progress or not yet.
           </p>
           <h3>Uploading</h3>
           <p>
-            With <strong>Upload live fights automatically</strong> on, each fight uploads as soon as
-            it ends - a kill, a wipe, or <strong>Incomplete</strong> when it ended without the game
-            saying how (you left or disconnected) - and the website shows the pull while it's going.
-            Off, fights wait in the list and nothing is sent until you upload them. Everyone in the
-            group uploads; the website keeps one copy.
+            With <strong>Upload fights automatically</strong> on, everything syncs: each fight
+            uploads as soon as it ends - a kill, a wipe, or <strong>Incomplete</strong> when it
+            ended without the game saying how (you left or disconnected) - and so do fights found
+            in older logs. Off, fights wait on their card with <strong>Upload</strong> and
+            <strong>Ignore</strong>. Everyone in the group uploads; the website merges the copies.
           </p>
           <h3>Older logs</h3>
           <p>
-            <strong>Fetch older logs</strong> reads your earlier combat log files once. Tick the
-            fights to upload, or <strong>Ignore</strong> the ones you don't want on the website.
+            <strong>Fetch older logs</strong> reads your earlier combat log files once.
             <strong>Clean up</strong> deletes every fight not uploaded and lets you fetch the older
             logs again. Uploaded fights are remembered and never fetched twice.
           </p>
@@ -276,98 +335,85 @@ function statusText(f: ForeverFight): string {
         :checked="!store.settings.autoUploadFightsOff"
         @change="setAutoUpload('fights', ($event.target as HTMLInputElement).checked)"
       />
-      Upload live fights automatically
+      Upload fights automatically
     </label>
 
     <p v-if="fetchResult" class="hint">{{ fetchResult }}</p>
-    <p v-if="live" class="live">
-      Recording: <strong>{{ live.name }}</strong> - pull started {{ formatDateTime(new Date(live.startedAtMs)) }}
-    </p>
-    <p v-if="lastError && pendingCount > 0" class="hint error">
-      {{ pendingCount }} fight(s) couldn't upload: {{ lastError }}
+    <p v-if="lastError && fights.some((f) => f.status === 'pending')" class="hint error">
+      Upload failed: {{ lastError }}
     </p>
 
     <p v-if="loadError" class="empty error">{{ loadError }}</p>
-    <p v-else-if="!loading && fights.length === 0" class="empty">
+    <p v-else-if="!loading && fights.length === 0 && !live" class="empty">
       No fights yet. Pull a boss in a raid or dungeon with the SoT addon enabled.
     </p>
 
     <template v-else>
-      <div class="toolbar">
-        <label class="check-all">
-          <input
-            type="checkbox"
-            :checked="allChecked"
-            :indeterminate="someChecked"
-            :disabled="waiting.length === 0"
-            @change="toggleAll(($event.target as HTMLInputElement).checked)"
-          />
-          {{
-            checked.size > 0
-              ? `${checked.size} checked`
-              : `Not uploaded: ${waiting.length} · Uploaded: ${uploaded.length}${ignored.length ? ` · Ignored: ${ignored.length}` : ''}`
-          }}
-        </label>
-        <div class="toolbar-actions">
-          <button class="ghost-btn" :disabled="working || checked.size === 0" @click="ignoreChecked">Ignore</button>
-          <button class="ghost-btn" :disabled="working || checked.size === 0" @click="uploadChecked">
-            Upload checked{{ checked.size ? ` (${checked.size})` : '' }}
-          </button>
-          <button class="sync-btn" :disabled="working || waiting.length === 0" @click="uploadAll">Upload all</button>
-        </div>
-      </div>
-
-      <section v-for="day in days" :key="day.key" class="day">
-        <h2 class="day-heading">{{ day.heading }}</h2>
-        <div class="instances">
-          <div v-for="column in day.columns" :key="column.zone" class="instance">
-            <label class="instance-head" :class="{ selectable: columnWaiting(column).length > 0 }">
-              <input
-                v-if="columnWaiting(column).length > 0"
-                type="checkbox"
-                :checked="columnState(column) === 'all'"
-                :indeterminate="columnState(column) === 'some'"
-                @change="toggleColumn(column, ($event.target as HTMLInputElement).checked)"
-              />
-              <span class="instance-text">
-                <span class="instance-name">{{ column.zone }}</span>
-                <span class="instance-meta">{{ columnSummary(column) }}</span>
-              </span>
-            </label>
-            <ul class="pulls">
-              <li v-for="f in column.fights" :key="f.key">
-                <label class="pull" :class="[f.status, { selectable: isWaiting(f) }]">
-                  <input
-                    v-if="isWaiting(f)"
-                    type="checkbox"
-                    :checked="checked.has(f.key)"
-                    @change="toggle(f.key, ($event.target as HTMLInputElement).checked)"
-                  />
-                  <span v-else class="check-space" />
-                  <span class="pull-main">
-                    <span class="pull-title">
-                      <span class="npc-name">{{ bosses(f) }}</span>
-                      <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-                    </span>
-                    <span class="pull-meta">
-                      {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }}
-                      <template v-if="!isWaiting(f) || f.status === 'pending'"> · {{ statusText(f) }}</template>
-                    </span>
-                  </span>
-                  <button
-                    v-if="f.status === 'ignored'"
-                    class="link-btn"
-                    :disabled="working"
-                    @click.prevent="unignore(f.key)"
-                  >
-                    Unignore
-                  </button>
-                </label>
-              </li>
-            </ul>
-          </div>
+      <!-- The run going on now: open, every boss of the instance -->
+      <section v-if="ongoing" class="current">
+        <header class="current-head">
+          <span class="live-dot" :class="{ on: !!live }" />
+          <span class="card-text">
+            <span class="card-name">{{ ongoing.zone }}</span>
+            <span class="card-meta">{{ live ? 'Now' : 'Last pull ' + formatTime(new Date(ongoing.endMs)) }} · {{ summary(ongoing) }}</span>
+          </span>
+          <span class="upload-state" :class="uploadState(ongoing).tone">{{ uploadState(ongoing).text }}</span>
+        </header>
+        <ul class="boss-list">
+          <li v-for="row in bossRows(ongoing)" :key="row.name" class="boss-row" :class="row.state">
+            <span class="boss-name">{{ row.name }}</span>
+            <span class="boss-state">{{ bossStateText(row) }}</span>
+          </li>
+        </ul>
+        <div v-if="keysWith(ongoing, 'fetched').length" class="card-actions">
+          <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(ongoing, 'fetched'), true)">Ignore</button>
+          <button class="sync-btn" :disabled="working" @click="upload(keysWith(ongoing, 'fetched'))">Upload</button>
         </div>
       </section>
+
+      <!-- Past runs: compact cards -->
+      <div class="cards">
+        <article v-for="r in pastRuns" :key="r.key" class="card" :class="{ open: expanded.has(r.key) }">
+          <button class="card-head" @click="toggle(r)">
+            <span class="card-text">
+              <span class="card-name">{{ r.zone }}</span>
+              <span class="card-date">{{ formatDayHeading(new Date(r.startMs)) }}</span>
+              <span class="card-meta">{{ summary(r) }}</span>
+            </span>
+            <span class="upload-state" :class="uploadState(r).tone">{{ uploadState(r).text }}</span>
+          </button>
+
+          <ul v-if="expanded.has(r.key)" class="pulls">
+            <li v-for="f in r.fights" :key="f.key" class="pull" :class="f.status">
+              <span class="pull-title">
+                <span class="npc-name">{{ bosses(f) }}</span>
+                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+              </span>
+              <span class="pull-meta">
+                {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }} · {{ statusText(f) }}
+              </span>
+            </li>
+          </ul>
+
+          <div
+            v-if="keysWith(r, 'fetched').length || keysWith(r, 'ignored').length"
+            class="card-actions"
+          >
+            <button
+              v-if="keysWith(r, 'ignored').length"
+              class="link-btn"
+              :disabled="working"
+              @click="ignore(keysWith(r, 'ignored'), false)"
+            >
+              Unignore
+            </button>
+            <template v-if="keysWith(r, 'fetched').length">
+              <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(r, 'fetched'), true)">Ignore</button>
+              <button class="sync-btn" :disabled="working" @click="upload(keysWith(r, 'fetched'))">Upload</button>
+            </template>
+          </div>
+        </article>
+      </div>
     </template>
   </div>
 </template>
@@ -417,31 +463,13 @@ h1 {
   color: var(--danger);
 }
 
-.checkbox-row,
-.check-all {
+.checkbox-row {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
   color: var(--text);
-}
-
-.checkbox-row {
   margin: 0 0 16px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 10px;
-  padding: 0 16px;
-}
-
-.toolbar-actions {
-  display: flex;
-  gap: 8px;
 }
 
 .ghost-btn {
@@ -449,7 +477,7 @@ h1 {
   color: var(--text-dim);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 7px 14px;
+  padding: 5px 12px;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -465,7 +493,7 @@ h1 {
   color: #062028;
   border: none;
   border-radius: var(--radius);
-  padding: 7px 14px;
+  padding: 6px 12px;
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -477,21 +505,11 @@ h1 {
   cursor: default;
 }
 
-
 input[type='checkbox'] {
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
   flex-shrink: 0;
-}
-
-.live {
-  margin: 0 0 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--accent-dim);
-  border-radius: var(--radius);
-  font-size: 13px;
-  color: var(--text);
 }
 
 .empty {
@@ -505,107 +523,202 @@ input[type='checkbox'] {
   color: var(--danger);
 }
 
-.day {
-  margin-bottom: 22px;
+/* The run going on now */
+.current {
+  background: var(--bg-panel);
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--radius);
+  margin-bottom: 18px;
+  overflow: hidden;
 }
 
-.day-heading {
+.current-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.live-dot.on {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(255, 80, 80, 0.2);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.boss-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.boss-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.boss-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-state {
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
   color: var(--text-dim);
-  margin: 0 0 10px;
+  align-self: center;
 }
 
-.day-heading::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
+.boss-row.killed .boss-state {
+  color: var(--success);
 }
 
-/* One column per instance, wrapping when the window is narrow. */
-.instances {
+.boss-row.wipe .boss-state {
+  color: var(--danger);
+}
+
+.boss-row.live .boss-state {
+  color: var(--accent);
+}
+
+.boss-row.not-yet .boss-name {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* Past runs: compact cards */
+.cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 10px;
   align-items: start;
 }
 
-.instance {
+.card {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
 }
 
-.instance-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+.card.open {
+  border-color: var(--accent-dim);
 }
 
-.instance-text {
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.card-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 
-.instance-name {
+.card-name {
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
 }
 
-.instance-meta {
+.card-date,
+.card-meta {
   font-size: 11px;
   color: var(--text-dim);
   margin-top: 2px;
+}
+
+.upload-state {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.upload-state.ok {
+  color: var(--success);
+}
+
+.upload-state.busy {
+  color: var(--accent);
+}
+
+.upload-state.warn {
+  color: var(--warning, #e0b050);
+}
+
+.upload-state.error {
+  color: var(--danger);
+}
+
+.upload-state.dim {
+  color: var(--text-dim);
+}
+
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
 }
 
 .pulls {
   list-style: none;
   margin: 0;
   padding: 4px 0;
+  border-top: 1px solid var(--border);
 }
 
 .pull {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
   padding: 6px 12px;
 }
 
-.selectable {
-  cursor: pointer;
-}
-
-.pull.selectable:hover,
-.instance-head.selectable:hover {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.pull.uploaded,
 .pull.ignored {
   opacity: 0.55;
-}
-
-.check-space {
-  width: 15px;
-  flex-shrink: 0;
-}
-
-.pull-main {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
 }
 
 .pull-title {
@@ -653,6 +766,7 @@ input[type='checkbox'] {
   color: var(--accent);
   cursor: pointer;
   white-space: nowrap;
+  margin-right: auto;
 }
 
 .link-btn:disabled {
