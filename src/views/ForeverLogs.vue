@@ -393,17 +393,29 @@ function statusText(f: ForeverFight): string {
             <span class="upload-state" :class="uploadState(r).tone">{{ uploadState(r).text }}</span>
           </button>
 
-          <ul v-if="expanded.has(r.key)" class="pulls">
-            <li v-for="f in r.fights" :key="f.key" class="pull" :class="f.status">
-              <span class="pull-title">
-                <span class="npc-name">{{ bosses(f) }}</span>
-                <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
-              </span>
-              <span class="pull-meta">
-                {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }} · {{ statusText(f) }}
-              </span>
-            </li>
-          </ul>
+          <!-- Always rendered: opening slides it down (grid rows 0fr -> 1fr)
+               and fades the pulls in one after another. -->
+          <div class="reveal" :class="{ open: expanded.has(r.key) }" :inert="!expanded.has(r.key) || undefined">
+            <div class="reveal-inner">
+              <ul class="pulls">
+                <li
+                  v-for="(f, i) in r.fights"
+                  :key="f.key"
+                  class="pull"
+                  :class="f.status"
+                  :style="{ '--i': Math.min(i, 12) }"
+                >
+                  <span class="pull-title">
+                    <span class="npc-name">{{ bosses(f) }}</span>
+                    <span class="outcome" :class="f.outcome">{{ OUTCOME_TEXT[f.outcome] }}</span>
+                  </span>
+                  <span class="pull-meta">
+                    {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }} · {{ statusText(f) }}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
 
           <div
             v-if="keysWith(r, 'fetched').length || keysWith(r, 'ignored').length"
@@ -729,6 +741,51 @@ input[type='checkbox'] {
 
 .pull.ignored {
   opacity: 0.55;
+}
+
+/* A past run's pulls: collapsed to no height until the card opens. */
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 180ms ease;
+}
+
+.reveal.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.reveal-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.reveal .pull {
+  opacity: 0;
+  transform: translateY(-5px);
+  transition:
+    opacity 160ms ease,
+    transform 200ms ease;
+}
+
+.reveal.open .pull {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--i, 0) * 30ms + 50ms);
+}
+
+.reveal.open .pull.ignored {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .reveal .pull {
+    transition: none;
+  }
 }
 
 .pull-title {
