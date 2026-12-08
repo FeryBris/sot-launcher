@@ -21,6 +21,8 @@ const fetching = ref(false)
 const fetchResult = ref('')
 const working = ref(false)
 const expanded = ref<Set<string>>(new Set())
+/** When the player left an instance (by instance id): its run is over. */
+const leftAt = ref<Map<number | null, number>>(new Map())
 /** Ticks, so a run stops being "now" without a reload. */
 const now = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -54,6 +56,10 @@ onMounted(async () => {
   })
   await api.onForeverPullStarted((encounter) => {
     live.value = encounter
+  })
+  await api.onForeverInstanceLeft((e) => {
+    leftAt.value = new Map(leftAt.value).set(e.instanceId, e.leftAtMs)
+    if (live.value?.instanceId === e.instanceId) live.value = null
   })
   await api.onForeverImportFinished((count) => {
     fetching.value = false
@@ -151,7 +157,8 @@ const runs = computed<Run[]>(() => {
 
 /**
  * The run going on now: the one the live pull belongs to, or the newest
- * one if its last pull ended under ONGOING_MS ago. A live pull in an
+ * one if its last pull ended under ONGOING_MS ago and the player hasn't
+ * left its instance since (forever-instance-left). A live pull in an
  * instance with no fight yet gets an empty run of its own.
  */
 const ongoing = computed<Run | null>(() => {
@@ -163,7 +170,10 @@ const ongoing = computed<Run | null>(() => {
     return { key: 'live', zone: named ?? 'Current instance', instanceId: l.instanceId, fights: [], startMs: l.startedAtMs, endMs: l.startedAtMs }
   }
   const newest = runs.value[0]
-  return newest && now.value - newest.endMs < ONGOING_MS ? newest : null
+  // Left its instance since its last pull: over (back in, a new pull opens it again).
+  const left = newest ? leftAt.value.get(newest.instanceId) : undefined
+  if (!newest || (left !== undefined && left >= newest.endMs)) return null
+  return now.value - newest.endMs < ONGOING_MS ? newest : null
 })
 
 const pastRuns = computed(() => runs.value.filter((r) => r.key !== ongoing.value?.key))

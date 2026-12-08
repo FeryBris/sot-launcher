@@ -279,6 +279,16 @@ export function onForeverPullStarted(handler: (e: ForeverEncounter) => void): Pr
   return listen<ForeverEncounter>('forever-pull-started', (event) => handler(event.payload))
 }
 
+/** The player left the last fight's instance (the run is over). */
+export interface ForeverInstanceLeft {
+  instanceId: number | null
+  zone: string | null
+  leftAtMs: number
+}
+export function onForeverInstanceLeft(handler: (e: ForeverInstanceLeft) => void): Promise<UnlistenFn> {
+  return listen<ForeverInstanceLeft>('forever-instance-left', (event) => handler(event.payload))
+}
+
 /** A fetch of older logs finished; the payload is the number of fights found. */
 export function onForeverImportFinished(handler: (fights: number) => void): Promise<UnlistenFn> {
   return listen<number>('forever-import-finished', (event) => handler(event.payload))

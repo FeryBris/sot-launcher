@@ -304,6 +304,41 @@ async fn upload_one(http: &reqwest::Client, fight: &Fight, gz_path: &std::path::
 /// POST `combat-log/forever/pulls`: a pull just started, for the website's
 /// live "in progress" (raid page) and its "raid started" notice. Best effort:
 /// the fight itself still uploads when it ends.
+/// The player left the last fight's instance (FightEvent::InstanceLeft):
+/// the website ends that dungeon run's "in progress" (POST
+/// /combat-log/forever/left). Fire and forget, like announce_pull.
+pub fn announce_left(app: &AppHandle, instance_id: Option<i64>, zone: Option<String>, left_at_ms: i64) {
+    let Some(token) = crate::keychain::get_token().filter(|t| !t.is_empty()) else {
+        return;
+    };
+    let app = app.clone();
+    let body = serde_json::json!({
+        "client": "forever",
+        "instanceId": instance_id,
+        "zone": zone,
+        "leftAtMs": left_at_ms,
+    });
+    tauri::async_runtime::spawn(async move {
+        let http = app.state::<AppState>().http.clone();
+        let result = async {
+            let resp = http
+                .post(format!("{}/combat-log/forever/left", crate::config::api_base_url()))
+                .bearer_auth(token)
+                .headers(crate::config::api_headers())
+                .header("Accept", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            crate::api_error::ensure_ok(resp, "announcing leaving an instance").await.map(|_| ())
+        }
+        .await;
+        if let Err(e) = result {
+            crate::debug_log::verbose(&app, "forever_left_announce", &e);
+        }
+    });
+}
+
 pub fn announce_pull(app: &AppHandle, encounter: &Encounter, zone: Option<String>) {
     let Some(token) = crate::keychain::get_token().filter(|t| !t.is_empty()) else {
         return;

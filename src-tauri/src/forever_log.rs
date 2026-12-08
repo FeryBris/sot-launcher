@@ -26,6 +26,14 @@ const LEAD_IN_MS: i64 = 20_000;
 /// SPELL_SUMMON lines kept from the whole session: a pet or totem summoned
 /// long before the pull is the only evidence of who owns it.
 const MAX_SUMMONS: usize = 400;
+/// Outside the run's map this long (by the log's own times) = left the
+/// instance. A release and corpse run back in stays under it.
+pub const LEFT_CONFIRM_MS: i64 = 3 * 60 * 1000;
+/// SPELL_CAST_SUCCESS fields after the event: source (4), target (4), spell
+/// (3), then the advanced block - its unit (whose position it is) first,
+/// its uiMapID 17th.
+const CAST_INFO_GUID: usize = 11;
+const CAST_MAP_ID: usize = 11 + 16;
 
 /// A line's local timestamp as Unix milliseconds (the player's PC time zone,
 /// which is what the game writes).
@@ -60,6 +68,16 @@ fn split_fields(s: &str) -> Vec<String> {
 
 fn int(fields: &[String], i: usize) -> Option<i64> {
     fields.get(i)?.trim().parse().ok()
+}
+
+/// A SPELL_CAST_SUCCESS whose advanced block is a player's: its uiMapID.
+fn player_map(rest: &str) -> Option<String> {
+    let fields = split_fields(rest);
+    if !fields.get(CAST_INFO_GUID)?.starts_with("Player-") {
+        return None;
+    }
+    let map = fields.get(CAST_MAP_ID)?.trim();
+    map.parse::<i64>().ok().map(|_| map.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -108,6 +126,21 @@ pub enum FightEvent {
     /// the website shows "in progress" right away.
     PullStarted { encounter: Encounter, zone: Option<String> },
     Finished(Fight),
+    /// The player left the instance of the last fight (owner, 2026-12-08:
+    /// the run stayed "in progress" after leaving). The log has no line for
+    /// it - Forever writes no ZONE_CHANGE on the way out - so: the players'
+    /// map id (advanced block of their casts) differs from the one seen
+    /// during the fight, or a ZONE_CHANGE names another zone, for
+    /// LEFT_CONFIRM_MS. `left_at_ms`: the first line outside.
+    InstanceLeft { instance_id: Option<i64>, zone: Option<String>, left_at_ms: i64 },
+}
+
+/// The last fight's place, watched for leaving it (FightEvent::InstanceLeft).
+struct RunPlace {
+    instance_id: Option<i64>,
+    zone: Option<String>,
+    map_id: Option<String>,
+    outside_since: Option<i64>,
 }
 
 struct OpenFight {
@@ -142,6 +175,7 @@ pub struct FightTracker {
     lead_in: VecDeque<(i64, String)>,
     open: Option<OpenFight>,
     last_ms: i64,
+    place: Option<RunPlace>,
 }
 
 impl FightTracker {
@@ -156,6 +190,7 @@ impl FightTracker {
             lead_in: VecDeque::new(),
             open: None,
             last_ms: 0,
+            place: None,
         }
     }
 
@@ -180,6 +215,15 @@ impl FightTracker {
                 let left = self.open.as_ref().is_some_and(|f| f.zone.is_some() && f.zone != zone);
                 if left {
                     events.extend(self.close_incomplete());
+                }
+                if self.open.is_none() {
+                    if let Some(place) = self.place.as_mut() {
+                        if place.zone.is_some() && zone.is_some() && place.zone != zone {
+                            place.outside_since.get_or_insert(at);
+                        } else if place.zone == zone {
+                            place.outside_since = None;
+                        }
+                    }
                 }
                 self.zone = zone;
                 self.instance_id = int(&fields, 0);
@@ -221,7 +265,15 @@ impl FightTracker {
                     events.push(FightEvent::PullStarted { encounter, zone: self.zone.clone() });
                 }
             }
+            "SPELL_CAST_SUCCESS" if self.open.is_some() || self.place.is_some() => {
+                if let Some(map) = player_map(rest) {
+                    events.extend(self.saw_map(map, at));
+                }
+            }
             _ => {}
+        }
+        if self.open.is_none() {
+            events.extend(self.check_left(at));
         }
 
         if let Some(fight) = self.open.as_mut() {
@@ -252,6 +304,49 @@ impl FightTracker {
         }
 
         events
+    }
+
+    /// A player's cast showed this map id: learnt during a fight, compared
+    /// with it after.
+    fn saw_map(&mut self, map: String, at: i64) -> Option<FightEvent> {
+        if self.open.is_some() {
+            let zone = self.open.as_ref().and_then(|f| f.zone.clone());
+            match self.place.as_mut() {
+                Some(place) if place.zone == zone => place.map_id = Some(map),
+                _ => {
+                    self.place = Some(RunPlace { instance_id: None, zone, map_id: Some(map), outside_since: None });
+                }
+            }
+            return None;
+        }
+        let place = self.place.as_mut()?;
+        match &place.map_id {
+            None => place.map_id = Some(map),
+            Some(m) if *m == map => place.outside_since = None,
+            Some(_) => {
+                place.outside_since.get_or_insert(at);
+            }
+        }
+        None
+    }
+
+    /// check_left by the clock: the watcher's poll, when no line comes after
+    /// leaving (AFK outside, logged off).
+    pub fn check_left_at(&mut self, now_ms: i64) -> Option<FightEvent> {
+        if self.open.is_some() {
+            return None;
+        }
+        self.check_left(now_ms)
+    }
+
+    /// Outside the last fight's place for LEFT_CONFIRM_MS: InstanceLeft, once.
+    fn check_left(&mut self, at: i64) -> Option<FightEvent> {
+        let since = self.place.as_ref()?.outside_since?;
+        if at - since < LEFT_CONFIRM_MS {
+            return None;
+        }
+        let place = self.place.take()?;
+        Some(FightEvent::InstanceLeft { instance_id: place.instance_id, zone: place.zone, left_at_ms: since })
     }
 
     /// Ends an open fight without its ENCOUNTER_END (left the zone, the log
@@ -293,6 +388,15 @@ impl FightTracker {
     fn finish(&mut self) -> Option<FightEvent> {
         let fight = self.open.take()?;
         let first = fight.encounters.first()?;
+        // Watch for leaving this place; the map id seen in the fight stays
+        // (or is learnt from the next cast outside a fight - same place).
+        let map_id = self.place.as_ref().filter(|p| p.zone == fight.zone).and_then(|p| p.map_id.clone());
+        self.place = Some(RunPlace {
+            instance_id: first.instance_id,
+            zone: fight.zone.clone(),
+            map_id,
+            outside_since: None,
+        });
         let outcome = if fight.encounters.iter().any(|e| e.success.is_none()) {
             "incomplete"
         } else if fight.encounters.iter().all(|e| e.success == Some(true)) {

@@ -143,6 +143,17 @@ fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
                     forever_fight_queue::announce_pull(app, &encounter, zone);
                 }
             }
+            FightEvent::InstanceLeft { instance_id, zone, left_at_ms } => {
+                // Only when it happens now: the Logs view closes the run
+                // that's going on, the website ends its "in progress".
+                if live && now_ms() - left_at_ms < LIVE_WINDOW_MS + crate::forever_log::LEFT_CONFIRM_MS {
+                    let payload = serde_json::json!({ "instanceId": instance_id, "zone": zone, "leftAtMs": left_at_ms });
+                    let _ = app.emit("forever-instance-left", &payload);
+                    if auto {
+                        forever_fight_queue::announce_left(app, instance_id, zone, left_at_ms);
+                    }
+                }
+            }
             FightEvent::Finished(fight) => {
                 let stored = if auto {
                     forever_fight_queue::enqueue(app, &fight)
@@ -252,6 +263,9 @@ pub fn watch_forever_log(app: &AppHandle, game_path: &Path) {
                 } else if f.tracker.has_open_fight() && f.last_line.elapsed() > IDLE_CLOSE {
                     let events = f.tracker.close_incomplete().into_iter().collect();
                     handle(&app, events, true);
+                } else if let Some(left) = f.tracker.check_left_at(now_ms()) {
+                    // Outside the instance and quiet since (AFK, logged off).
+                    handle(&app, vec![left], true);
                 }
             }
 
