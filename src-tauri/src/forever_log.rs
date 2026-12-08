@@ -29,11 +29,6 @@ const MAX_SUMMONS: usize = 400;
 /// Outside the run's map this long (by the log's own times) = left the
 /// instance. A release and corpse run back in stays under it.
 pub const LEFT_CONFIRM_MS: i64 = 3 * 60 * 1000;
-/// No line at all for this long after a fight = left too: outside an
-/// instance Forever usually logs nothing (8 Dec: nothing after the last
-/// boss although the player left), inside trash, buffs and regen keep the
-/// log going. AFK inside ends the run as well - the next pull opens it again.
-pub const QUIET_LEFT_MS: i64 = 5 * 60 * 1000;
 /// SPELL_CAST_SUCCESS fields after the event: source (4), target (4), spell
 /// (3), then the advanced block - its unit (whose position it is) first,
 /// its uiMapID 17th.
@@ -336,18 +331,11 @@ impl FightTracker {
     }
 
     /// check_left by the clock: the watcher's poll, when no line comes after
-    /// leaving (AFK outside, logged off, or - usually - the game logging
-    /// nothing outside the instance: QUIET_LEFT_MS).
+    /// leaving (AFK outside, logged off). A quiet log alone is not leaving
+    /// (a break between bosses is quiet too) - End run covers the rest.
     pub fn check_left_at(&mut self, now_ms: i64) -> Option<FightEvent> {
         if self.open.is_some() {
             return None;
-        }
-        // The log quiet since the fight (or since the last line): left then.
-        let quiet = self.place.as_ref().is_some_and(|p| p.outside_since.is_none()) && now_ms - self.last_ms >= QUIET_LEFT_MS;
-        if quiet {
-            if let Some(place) = self.place.as_mut() {
-                place.outside_since = Some(self.last_ms);
-            }
         }
         self.check_left(now_ms)
     }
