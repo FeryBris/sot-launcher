@@ -330,11 +330,15 @@ pub fn announce_left(app: &AppHandle, instance_id: Option<i64>, zone: Option<Str
                 .send()
                 .await
                 .map_err(|e| e.to_string())?;
-            crate::api_error::ensure_ok(resp, "announcing leaving an instance").await.map(|_| ())
+            let resp = crate::api_error::ensure_ok(resp, "announcing leaving an instance").await?;
+            // The server's answer ("ok" with the pull / run id, or
+            // "ignored" - the time too far from the server's clock).
+            Ok::<String, String>(resp.text().await.unwrap_or_default())
         }
         .await;
-        if let Err(e) = result {
-            crate::debug_log::verbose(&app, "forever_left_announce", &e);
+        match result {
+            Ok(answer) => crate::debug_log::verbose(&app, "forever_left_announce", &format!("sent: {answer}")),
+            Err(e) => crate::debug_log::verbose(&app, "forever_left_announce", &e),
         }
     });
 }
@@ -361,11 +365,15 @@ pub fn announce_pull(app: &AppHandle, encounter: &Encounter, zone: Option<String
                 .send()
                 .await
                 .map_err(|e| e.to_string())?;
-            crate::api_error::ensure_ok(resp, "announcing a pull").await.map(|_| ())
+            let resp = crate::api_error::ensure_ok(resp, "announcing a pull").await?;
+            // The server's answer ("ok" with the pull / run id, or
+            // "ignored" - the time too far from the server's clock).
+            Ok::<String, String>(resp.text().await.unwrap_or_default())
         }
         .await;
-        if let Err(e) = result {
-            crate::debug_log::verbose(&app, "forever_pull_announce", &e);
+        match result {
+            Ok(answer) => crate::debug_log::verbose(&app, "forever_pull_announce", &format!("sent: {answer}")),
+            Err(e) => crate::debug_log::verbose(&app, "forever_pull_announce", &e),
         }
     });
 }
