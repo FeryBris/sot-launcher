@@ -21,8 +21,33 @@ const fetching = ref(false)
 const fetchResult = ref('')
 const working = ref(false)
 const expanded = ref<Set<string>>(new Set())
-/** When the player left an instance (by instance id): its run is over. */
-const leftAt = ref<Map<number | null, number>>(new Map())
+/** When the player left an instance (by instance id): its run is over.
+ *  Kept across restarts (localStorage), so an ended run stays ended. */
+const LEFT_KEY = 'foreverLeftAt'
+const leftAt = ref<Map<number | null, number>>(
+  new Map(
+    (JSON.parse(localStorage.getItem(LEFT_KEY) ?? '[]') as [number | null, number][]).filter(
+      ([, at]) => Date.now() - at < 24 * 60 * 60 * 1000,
+    ),
+  ),
+)
+function markLeft(instanceId: number | null, at: number) {
+  leftAt.value = new Map(leftAt.value).set(instanceId, at)
+  localStorage.setItem(LEFT_KEY, JSON.stringify([...leftAt.value]))
+}
+
+/** "End run": the run going on now is over (left the instance, logged off
+ *  inside, done for the night) - here and on the website. A new pull opens
+ *  it again. */
+async function endRun(run: Run) {
+  markLeft(run.instanceId, Math.max(Date.now(), run.endMs))
+  if (live.value?.instanceId === run.instanceId) live.value = null
+  try {
+    await api.endForeverRun(run.instanceId, run.zone)
+  } catch (e) {
+    lastError.value = errorText(e)
+  }
+}
 /** Ticks, so a run stops being "now" without a reload. */
 const now = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -58,7 +83,7 @@ onMounted(async () => {
     live.value = encounter
   })
   await api.onForeverInstanceLeft((e) => {
-    leftAt.value = new Map(leftAt.value).set(e.instanceId, e.leftAtMs)
+    markLeft(e.instanceId, e.leftAtMs)
     if (live.value?.instanceId === e.instanceId) live.value = null
   })
   await api.onForeverImportFinished((count) => {
@@ -375,9 +400,14 @@ function statusText(f: ForeverFight): string {
             <span class="boss-state">{{ bossStateText(row) }}</span>
           </li>
         </ul>
-        <div v-if="keysWith(ongoing, 'fetched').length" class="card-actions">
-          <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(ongoing, 'fetched'), true)">Ignore</button>
-          <button class="sync-btn" :disabled="working" @click="upload(keysWith(ongoing, 'fetched'))">Upload</button>
+        <div class="card-actions">
+          <button class="link-btn end-run" title="Left the instance or done: stop showing it in progress" @click="endRun(ongoing)">
+            End run
+          </button>
+          <template v-if="keysWith(ongoing, 'fetched').length">
+            <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(ongoing, 'fetched'), true)">Ignore</button>
+            <button class="sync-btn" :disabled="working" @click="upload(keysWith(ongoing, 'fetched'))">Upload</button>
+          </template>
         </div>
       </section>
 
@@ -715,6 +745,10 @@ input[type='checkbox'] {
 
 .upload-state.dim {
   color: var(--text-dim);
+}
+
+.end-run {
+  margin-right: auto;
 }
 
 .card-actions {

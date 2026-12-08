@@ -391,6 +391,14 @@ pub fn set_forever_fights_ignored(app: AppHandle, keys: Vec<String>, ignored: bo
     crate::forever_fight_queue::set_ignored(&app, keys, ignored);
 }
 
+/// Ends the Forever run going on now by hand (the Logs view's "End run"):
+/// the website ends its "in progress" as when the player leaves the
+/// instance (forever_fight_queue::announce_left, now).
+#[tauri::command]
+pub fn end_forever_run(app: AppHandle, instance_id: Option<i64>, zone: Option<String>) {
+    crate::forever_fight_queue::announce_left(&app, instance_id, zone, crate::sync_log::now_ms());
+}
+
 /// Uploads Forever fights now: the fetched ones in `keys` (all fetched ones
 /// when None) join the queue, and the queue uploads (live fights included -
 /// a retry instead of waiting for the next minute).

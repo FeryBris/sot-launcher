@@ -258,6 +258,11 @@ export function uploadForeverFights(keys?: string[]): Promise<void> {
   return invoke('upload_forever_fights', { keys: keys ?? null })
 }
 
+/** Ends the run going on now by hand: the website stops showing it in progress. */
+export function endForeverRun(instanceId: number | null, zone: string | null): Promise<void> {
+  return invoke('end_forever_run', { instanceId, zone })
+}
+
 /** Deletes every fight not uploaded and forgets which older logs were
  *  fetched, so Fetch older logs reads them all again. */
 export function cleanUpForeverFights(): Promise<void> {
