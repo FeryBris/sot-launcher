@@ -190,9 +190,19 @@ export type AppPage = 'home' | 'sync' | 'logs' | 'raids' | 'addons' | 'backups' 
 
 /** Which page is shown - here rather than in App.vue so an empty state on
  *  any page can send the user where the fix is (goTo). */
-export const navigation = reactive<{ page: AppPage }>({ page: 'home' })
+export const navigation = reactive<{ page: AppPage; syncTab: SyncTab | null }>({
+  page: 'home',
+  syncTab: null,
+})
 
-export function goTo(page: AppPage) {
+/** The Sync page's tabs: everything SoT Companion uploads is synced there;
+ *  the other pages show the data (owner, 2026-12-11). */
+export type SyncTab = 'characters' | 'roster' | 'raids' | 'logs'
+
+/** Opens a page; `syncTab` picks the Sync page's tab ("Sync" on Raids opens
+ *  Sync > Raids). */
+export function goTo(page: AppPage, syncTab: SyncTab | null = null) {
+  if (syncTab) navigation.syncTab = syncTab
   navigation.page = page
 }
 

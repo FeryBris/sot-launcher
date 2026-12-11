@@ -1,28 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   GAME_NAMES,
   askToSignIn,
   goTo,
   guildSyncSnapshot,
   isRosterUploader,
+  navigation,
   refreshMe,
   setAutoUpload,
   sotAddonStatus,
   store,
+  supports,
   syncCharactersNow,
   syncRosterNow,
   withSignIn,
 } from '../store';
 import SyncLogsDialog from '../components/SyncLogsDialog.vue';
+import RaidsSync from '../components/sync/RaidsSync.vue';
+import LogsSync from '../components/sync/LogsSync.vue';
+import type { SyncTab } from '../store';
 import PageHelp from '../components/PageHelp.vue';
 import { legacyByAccount } from '../legacy';
 
-// Everything SoT Companion reads from the guild addons' SavedVariables and
-// uploads to the website: one tab per addon, each with its upload state and
-// what the addon has saved (docs/FOREVER_PLAN.md, Launcher, step 2).
-
-type SyncTab = 'characters' | 'roster';
+// Everything SoT Companion uploads to the website, one tab each with its
+// upload state and progress: characters, the guild roster, raids (and EPGP)
+// and boss fights. The other pages only show the data; their "Sync" button
+// opens the tab here (owner, 2026-12-11).
 
 // Characters: for an addon this PC actually has (installed, or data it has
 // already saved).
@@ -40,15 +44,30 @@ const hasRosterTab = computed(
     store.settings.discordSignedIn &&
     (store.settings.isCouncil || store.settings.isGuildMaster || hasLocalRoster.value)
 );
+// Raids: officers (as the Raids page). Logs: Forever's boss fights.
+const hasRaidsTab = computed(() => store.settings.isOfficer && supports('raids'));
+const hasLogsTab = computed(() => supports('combatLogs') && store.settings.activeClient === 'forever');
 const visibleTabs = computed<SyncTab[]>(() => [
   ...(hasCharacterAddon.value ? (['characters'] as const) : []),
   ...(hasRosterTab.value ? (['roster'] as const) : []),
+  ...(hasRaidsTab.value ? (['raids'] as const) : []),
+  ...(hasLogsTab.value ? (['logs'] as const) : []),
 ]);
 
 const selectedTab = ref<SyncTab>('characters');
 // The selected tab, or the first one there is when it went away.
 const tab = computed<SyncTab | null>(() =>
   visibleTabs.value.includes(selectedTab.value) ? selectedTab.value : (visibleTabs.value[0] ?? null)
+);
+// Another page's "Sync" button asked for a tab (goTo('sync', tab)).
+watch(
+  () => navigation.syncTab,
+  (asked) => {
+    if (!asked) return;
+    selectedTab.value = asked;
+    navigation.syncTab = null;
+  },
+  { immediate: true }
 );
 const showSyncLogs = ref(false);
 const gameName = computed(() => GAME_NAMES[store.settings.activeClient]);
@@ -104,7 +123,7 @@ function isoAgo(iso: string | null | undefined): string {
 </script>
 
 <template>
-  <div class="sync page">
+  <div class="sync page sync-panel">
     <div class="page-title">
       <h1>Sync</h1>
       <PageHelp title="Sync">
@@ -126,6 +145,18 @@ function isoAgo(iso: string | null | undefined): string {
           from them alone, and knows who that is from their character upload. Other council
           members see when the roster last reached the website. Raid roles and talent trees come
           from members' public notes ("tank", "heal", "prot", "resto", …).
+        </p>
+        <h3>Raids (SoT, SoTEPGP)</h3>
+        <p>
+          Officers: the raids SoT recorded, one by one or <strong>Upload all</strong> with its
+          progress, the dungeon groups it recorded (the website files them as dungeon runs), and
+          SoTEPGP's ledger. The Raids page shows them; its <strong>Sync</strong> opens this tab.
+        </p>
+        <h3>Logs (boss fights)</h3>
+        <p>
+          Forever's boss fights from your combat log: what's waiting or uploading and how far it
+          got, <strong>Fetch older logs</strong> and <strong>Clean up</strong>. The Logs page
+          shows the runs; its <strong>Sync</strong> opens this tab.
         </p>
         <h3>Upload automatically</h3>
         <p>
@@ -183,7 +214,32 @@ function isoAgo(iso: string | null | undefined): string {
         Guild roster
         <span class="tab-addon">SoTGuildSync</span>
       </button>
+      <button
+        v-if="hasRaidsTab"
+        class="tab"
+        :class="{ active: tab === 'raids' }"
+        role="tab"
+        :aria-selected="tab === 'raids'"
+        @click="selectedTab = 'raids'"
+      >
+        Raids
+        <span class="tab-addon">SoT · SoTEPGP</span>
+      </button>
+      <button
+        v-if="hasLogsTab"
+        class="tab"
+        :class="{ active: tab === 'logs' }"
+        role="tab"
+        :aria-selected="tab === 'logs'"
+        @click="selectedTab = 'logs'"
+      >
+        Logs
+        <span class="tab-addon">Boss fights</span>
+      </button>
     </div>
+
+    <RaidsSync v-if="tab === 'raids'" />
+    <LogsSync v-else-if="tab === 'logs'" />
 
     <!-- Characters: SoTCharacterSync -->
     <div v-if="tab === 'characters'" class="tab-panel">
@@ -379,7 +435,6 @@ function isoAgo(iso: string | null | undefined): string {
 </template>
 
 <style scoped>
-
 .intro {
   margin: -12px 0 18px;
   font-size: 13px;
@@ -431,58 +486,6 @@ function isoAgo(iso: string | null | undefined): string {
   margin-bottom: 26px;
 }
 
-.status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-}
-
-.state {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid currentColor;
-  flex-shrink: 0;
-}
-
-.state.done {
-  color: var(--success);
-}
-
-.state.failed {
-  color: var(--danger);
-}
-
-.state.busy {
-  color: var(--accent-strong);
-}
-
-.state.idle {
-  color: var(--text-dim);
-}
-
-.detail {
-  font-size: 13px;
-  color: var(--text);
-}
-
-/* Pushed to the right end of the status row. */
-.sync-btn {
-  margin-left: auto;
-  padding: 6px 12px;
-}
-
-.empty p {
-  margin: 0 0 10px;
-}
-
 .legacy-lines {
   margin-bottom: 10px;
 }
@@ -490,63 +493,5 @@ function isoAgo(iso: string | null | undefined): string {
 .legacy-line {
   font-size: 13px;
   margin: 0 0 4px;
-}
-
-.empty {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--text-dim);
-  line-height: 1.5;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.table th {
-  text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.table td {
-  padding: 7px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-}
-
-.table .num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.table .name {
-  font-weight: 600;
-}
-
-.dim {
-  color: var(--text-dim);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 4px 0 0;
-  font-size: 13px;
-}
-
-.facts dt {
-  color: var(--text-dim);
-}
-
-.facts dd {
-  margin: 0;
 }
 </style>

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import * as api from '../api'
 import { formatDayHeading, formatTime } from '../format'
-import { confirmCleanUpFights, errorText, setAutoUpload, store, withSignIn } from '../store'
+import { errorText, goTo } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import type { ForeverEncounter, ForeverFight } from '../types'
 
@@ -10,6 +10,7 @@ import type { ForeverEncounter, ForeverFight } from '../types'
 // dungeon or raid - with its kills / wipes and one upload status; a click
 // shows its pulls. The run going on now is on top, open, with every boss
 // known for that instance marked killed / wipe / in progress / not yet.
+// Uploading is on Sync > Logs ("Sync" opens it; owner, 2026-12-11).
 
 const fights = ref<ForeverFight[]>([])
 const lastError = ref<string | null>(null)
@@ -17,9 +18,6 @@ const loading = ref(true)
 const loadError = ref('')
 /** The boss being fought right now (cleared when its fight is stored). */
 const live = ref<ForeverEncounter | null>(null)
-const fetching = ref(false)
-const fetchResult = ref('')
-const working = ref(false)
 const expanded = ref<Set<string>>(new Set())
 /** When the player left an instance (by instance id): its run is over.
  *  Kept across restarts (localStorage), so an ended run stays ended. */
@@ -86,61 +84,15 @@ onMounted(async () => {
     markLeft(e.instanceId, e.leftAtMs)
     if (live.value?.instanceId === e.instanceId) live.value = null
   })
-  await api.onForeverImportFinished((count) => {
-    fetching.value = false
-    fetchResult.value =
-      count === 0
-        ? 'No new fights in the older logs.'
-        : store.settings.autoUploadFightsOff
-          ? `${count} fight(s) found - upload or ignore them below.`
-          : `${count} fight(s) found - uploading.`
-    load()
-  })
+  await api.onForeverImportFinished(() => load())
 })
 
 onUnmounted(() => clearInterval(ticker))
 
-const isWaiting = (f: ForeverFight) => f.status === 'fetched'
-const waitingCount = computed(() => fights.value.filter(isWaiting).length)
-const ignored = computed(() => fights.value.filter((f) => f.status === 'ignored'))
-
-async function fetchOlder() {
-  fetching.value = true
-  fetchResult.value = ''
-  try {
-    await api.importForeverLogs()
-  } catch (e) {
-    fetching.value = false
-    fetchResult.value = errorText(e)
-  }
-}
-
-async function run(action: () => Promise<void>) {
-  working.value = true
-  try {
-    await action()
-    await load()
-  } catch (e) {
-    fetchResult.value = errorText(e)
-  } finally {
-    working.value = false
-  }
-}
-
-function upload(keys?: string[]) {
-  withSignIn('Sign in with Discord to upload fights.', () => run(() => api.uploadForeverFights(keys)))
-}
-
-function ignore(keys: string[], on: boolean) {
-  run(() => api.setForeverFightsIgnored(keys, on))
-}
-
-async function cleanUp() {
-  const count = waitingCount.value + ignored.value.length
-  if (!(await confirmCleanUpFights(count))) return
-  fetchResult.value = ''
-  await run(() => api.cleanUpForeverFights())
-}
+/** Not on the website yet (waiting for the player, or a failed upload). */
+const notUploaded = computed(
+  () => fights.value.filter((f) => f.status === 'fetched' || f.status === 'pending').length,
+)
 
 interface Run {
   key: string
@@ -297,8 +249,6 @@ function toggle(run: Run) {
   expanded.value = next
 }
 
-const keysWith = (run: Run, status: ForeverFight['status']) =>
-  run.fights.filter((f) => f.status === status).map((f) => f.key)
 
 function duration(f: ForeverFight): string {
   const sec = Math.round((f.endedAtMs - f.startedAtMs) / 1000)
@@ -329,32 +279,11 @@ function statusText(f: ForeverFight): string {
     <div class="header">
       <h1>Logs</h1>
       <div class="header-actions">
-        <button
-          v-if="waitingCount > 0"
-          class="sync-btn"
-          :disabled="working"
-          @click="upload()"
-        >
-          Upload all ({{ waitingCount }})
-        </button>
-        <button
-          class="refresh-btn"
-          :disabled="fetching"
-          title="Reads the boss fights out of your older combat log files (each file once)"
-          @click="fetchOlder"
-        >
-          {{ fetching ? 'Reading old logs…' : 'Fetch older logs' }}
-        </button>
-        <button
-          class="refresh-btn"
-          :disabled="working || fetching || (waitingCount === 0 && ignored.length === 0 && !lastError)"
-          title="Deletes the fights not uploaded and forgets which older logs were fetched (uploaded fights stay)"
-          @click="cleanUp"
-        >
-          Clean up
-        </button>
         <button class="refresh-btn" :disabled="loading" @click="load">
           {{ loading ? 'Loading…' : 'Refresh' }}
+        </button>
+        <button class="sync-btn" @click="goTo('sync', 'logs')">
+          Sync<template v-if="notUploaded"> ({{ notUploaded }})</template>
         </button>
         <PageHelp title="Logs">
           <h3>What's here</h3>
@@ -369,34 +298,18 @@ function statusText(f: ForeverFight): string {
           </p>
           <h3>Uploading</h3>
           <p>
-            With <strong>Upload fights automatically</strong> on, everything syncs: each fight
-            uploads as soon as it ends - a kill, a wipe, or <strong>Incomplete</strong> when it
-            ended without the game saying how (you left or disconnected) - and so do fights found
-            in older logs. Off, fights wait on their card with <strong>Upload</strong> and
-            <strong>Ignore</strong>. Everyone in the group uploads; the website merges the copies.
-          </p>
-          <h3>Older logs</h3>
-          <p>
-            <strong>Fetch older logs</strong> reads your earlier combat log files once.
-            <strong>Clean up</strong> deletes every fight not uploaded and lets you fetch the older
-            logs again. Uploaded fights are remembered and never fetched twice.
+            Each card shows whether its fights are on the website. <strong>Sync</strong> opens
+            Sync > Logs: automatic upload (each fight as soon as it ends), what's waiting, the
+            upload's progress, <strong>Fetch older logs</strong> and <strong>Clean up</strong>.
+            Everyone in the group uploads; the website merges the copies.
           </p>
         </PageHelp>
       </div>
     </div>
 
-    <label class="checkbox-row">
-      <input
-        type="checkbox"
-        :checked="!store.settings.autoUploadFightsOff"
-        @change="setAutoUpload('fights', ($event.target as HTMLInputElement).checked)"
-      />
-      Upload fights automatically
-    </label>
-
-    <p v-if="fetchResult" class="hint">{{ fetchResult }}</p>
     <p v-if="lastError && fights.some((f) => f.status === 'pending')" class="hint error">
-      Upload failed: {{ lastError }}
+      Upload failed: {{ lastError }} -
+      <button class="link-btn" @click="goTo('sync', 'logs')">open Sync</button>
     </p>
 
     <p v-if="loadError" class="empty error">{{ loadError }}</p>
@@ -425,10 +338,6 @@ function statusText(f: ForeverFight): string {
           <button class="link-btn end-run" title="Left the instance or done: stop showing it in progress" @click="endRun(ongoing)">
             End run
           </button>
-          <template v-if="keysWith(ongoing, 'fetched').length">
-            <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(ongoing, 'fetched'), true)">Ignore</button>
-            <button class="sync-btn" :disabled="working" @click="upload(keysWith(ongoing, 'fetched'))">Upload</button>
-          </template>
         </div>
       </section>
 
@@ -468,23 +377,6 @@ function statusText(f: ForeverFight): string {
             </div>
           </div>
 
-          <div
-            v-if="keysWith(r, 'fetched').length || keysWith(r, 'ignored').length"
-            class="card-actions"
-          >
-            <button
-              v-if="keysWith(r, 'ignored').length"
-              class="link-btn"
-              :disabled="working"
-              @click="ignore(keysWith(r, 'ignored'), false)"
-            >
-              Unignore
-            </button>
-            <template v-if="keysWith(r, 'fetched').length">
-              <button class="ghost-btn" :disabled="working" @click="ignore(keysWith(r, 'fetched'), true)">Ignore</button>
-              <button class="sync-btn" :disabled="working" @click="upload(keysWith(r, 'fetched'))">Upload</button>
-            </template>
-          </div>
         </article>
       </div>
     </template>

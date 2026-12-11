@@ -110,3 +110,247 @@
   accent-color: var(--accent);
   flex-shrink: 0;
 }
+
+/* The Sync page's tab panels (Sync.vue and its tab components in
+   components/sync): status line, tables, facts. */
+.sync-panel .status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.sync-panel .state {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+
+.sync-panel .state.done {
+  color: var(--success);
+}
+
+.sync-panel .state.failed {
+  color: var(--danger);
+}
+
+.sync-panel .state.busy {
+  color: var(--accent-strong);
+}
+
+.sync-panel .state.idle {
+  color: var(--text-dim);
+}
+
+.sync-panel .detail {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sync-panel .sync-btn {
+  margin-left: auto;
+  padding: 6px 12px;
+}
+
+.sync-panel .empty p {
+  margin: 0 0 10px;
+}
+
+.sync-panel .empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.sync-panel .table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sync-panel .table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sync-panel .table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.sync-panel .table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-panel .table .name {
+  font-weight: 600;
+}
+
+.sync-panel .dim {
+  color: var(--text-dim);
+}
+
+.sync-panel .facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.sync-panel .facts dt {
+  color: var(--text-dim);
+}
+
+.sync-panel .facts dd {
+  margin: 0;
+}
+
+/* A recorded raid / dungeon (Raids page, Sync > Raids). */
+.page .raid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.page .raid-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.page .raid-card.ignored {
+  opacity: 0.5;
+}
+
+.page .raid-card .raid-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.page .raid-card .zone {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.page .raid-card .difficulty {
+  font-size: 11px;
+  color: var(--accent-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.page .raid-card .badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px 6px;
+}
+
+.page .raid-card .badge.ok {
+  color: var(--success);
+  border-color: currentColor;
+}
+
+.page .raid-card .badge.warn {
+  color: var(--warning, #e0b050);
+  border-color: currentColor;
+}
+
+.page .raid-card .badge.busy {
+  color: var(--accent-strong);
+  border-color: currentColor;
+}
+
+.page .raid-card .badge.error {
+  color: var(--danger);
+  border-color: currentColor;
+}
+
+.page .raid-card .raid-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+
+.page .raid-card .raid-error {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.page .raid-card .raid-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.page .raid-card .main-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.page .raid-card .main-toggle input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--accent);
+}
+
+/* A progress bar under a Sync tab's status line ("Uploading 2 of 5"). */
+.page .progress {
+  height: 4px;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.page .progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+.page .section-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 10px 0 0;
+}
