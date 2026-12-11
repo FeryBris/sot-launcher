@@ -43,7 +43,7 @@ async function endRun(run: Run) {
   markLeft(run.instanceId, Math.max(Date.now(), run.endMs))
   if (live.value?.instanceId === run.instanceId) live.value = null
   try {
-    await api.endForeverRun(run.instanceId, run.zone)
+    await api.endForeverRun(run.instanceId, run.instanceUid, run.zone)
   } catch (e) {
     lastError.value = errorText(e)
   }
@@ -146,14 +146,18 @@ interface Run {
   key: string
   zone: string
   instanceId: number | null
+  instanceUid: number | null
   fights: ForeverFight[]
   startMs: number
   endMs: number
 }
 
 const instanceOf = (f: ForeverFight) => f.encounters[0]?.instanceId ?? null
+const copyOf = (f: ForeverFight) => f.encounters.find((e) => e.instanceUid)?.instanceUid ?? null
 
-/** Runs, newest first: the same instance, pulls under RUN_GAP_MS apart. */
+/** Runs, newest first: the same instance, pulls under RUN_GAP_MS apart, in
+ *  the same copy of it when known (a new group is a new run - Lower and
+ *  Upper Blackrock Spire with two groups were one). */
 const runs = computed<Run[]>(() => {
   const sorted = [...fights.value].sort((a, b) => a.startedAtMs - b.startedAtMs)
   const open = new Map<string, Run>()
@@ -161,15 +165,19 @@ const runs = computed<Run[]>(() => {
   for (const f of sorted) {
     const zone = f.zone ?? 'Unknown zone'
     const current = open.get(zone)
-    if (current && f.startedAtMs - current.endMs < RUN_GAP_MS) {
+    const copy = copyOf(f)
+    const sameCopy = !current?.instanceUid || !copy || current.instanceUid === copy
+    if (current && sameCopy && f.startedAtMs - current.endMs < RUN_GAP_MS) {
       current.fights.push(f)
       current.endMs = Math.max(current.endMs, f.endedAtMs)
+      current.instanceUid ??= copy
       continue
     }
     const fresh: Run = {
       key: f.key,
       zone,
       instanceId: instanceOf(f),
+      instanceUid: copy,
       fights: [f],
       startMs: f.startedAtMs,
       endMs: f.endedAtMs,
@@ -189,10 +197,23 @@ const runs = computed<Run[]>(() => {
 const ongoing = computed<Run | null>(() => {
   const l = live.value
   if (l) {
-    const same = runs.value.find((r) => r.instanceId === l.instanceId && now.value - r.endMs < RUN_GAP_MS)
+    const same = runs.value.find(
+      (r) =>
+        r.instanceId === l.instanceId &&
+        (!r.instanceUid || !l.instanceUid || r.instanceUid === l.instanceUid) &&
+        now.value - r.endMs < RUN_GAP_MS,
+    )
     if (same) return same
     const named = fights.value.find((f) => instanceOf(f) === l.instanceId)?.zone
-    return { key: 'live', zone: named ?? 'Current instance', instanceId: l.instanceId, fights: [], startMs: l.startedAtMs, endMs: l.startedAtMs }
+    return {
+      key: 'live',
+      zone: named ?? 'Current instance',
+      instanceId: l.instanceId,
+      instanceUid: l.instanceUid ?? null,
+      fights: [],
+      startMs: l.startedAtMs,
+      endMs: l.startedAtMs,
+    }
   }
   const newest = runs.value[0]
   // Left its instance since its last pull: over (back in, a new pull opens it again).

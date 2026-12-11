@@ -307,7 +307,13 @@ async fn upload_one(http: &reqwest::Client, fight: &Fight, gz_path: &std::path::
 /// The player left the last fight's instance (FightEvent::InstanceLeft):
 /// the website ends that dungeon run's "in progress" (POST
 /// /combat-log/forever/left). Fire and forget, like announce_pull.
-pub fn announce_left(app: &AppHandle, instance_id: Option<i64>, zone: Option<String>, left_at_ms: i64) {
+pub fn announce_left(
+    app: &AppHandle,
+    instance_id: Option<i64>,
+    instance_uid: Option<i64>,
+    zone: Option<String>,
+    left_at_ms: i64,
+) {
     let Some(token) = crate::keychain::get_token().filter(|t| !t.is_empty()) else {
         return;
     };
@@ -315,6 +321,7 @@ pub fn announce_left(app: &AppHandle, instance_id: Option<i64>, zone: Option<Str
     let body = serde_json::json!({
         "client": "forever",
         "instanceId": instance_id,
+        "instanceUid": instance_uid,
         "zone": zone,
         "leftAtMs": left_at_ms,
     });

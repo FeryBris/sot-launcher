@@ -143,14 +143,19 @@ fn handle(app: &AppHandle, events: Vec<FightEvent>, live: bool) {
                     forever_fight_queue::announce_pull(app, &encounter, zone);
                 }
             }
-            FightEvent::InstanceLeft { instance_id, zone, left_at_ms } => {
+            FightEvent::InstanceLeft { instance_id, instance_uid, zone, left_at_ms } => {
                 // Only when it happens now: the Logs view closes the run
                 // that's going on, the website ends its "in progress".
                 if live && now_ms() - left_at_ms < LIVE_WINDOW_MS + crate::forever_log::LEFT_CONFIRM_MS {
-                    let payload = serde_json::json!({ "instanceId": instance_id, "zone": zone, "leftAtMs": left_at_ms });
+                    let payload = serde_json::json!({
+                        "instanceId": instance_id,
+                        "instanceUid": instance_uid,
+                        "zone": zone,
+                        "leftAtMs": left_at_ms,
+                    });
                     let _ = app.emit("forever-instance-left", &payload);
                     if auto {
-                        forever_fight_queue::announce_left(app, instance_id, zone, left_at_ms);
+                        forever_fight_queue::announce_left(app, instance_id, instance_uid, zone, left_at_ms);
                     }
                 }
             }

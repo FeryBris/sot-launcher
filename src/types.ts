@@ -450,6 +450,8 @@ export interface ForeverEncounter {
   difficultyId: number | null
   groupSize: number | null
   instanceId: number | null
+  /** The instance copy (a new group = a new copy); missing in older fights. */
+  instanceUid?: number | null
   startedAtMs: number
   endedAtMs: number | null
   /** null: closed without its ENCOUNTER_END (left, disconnected). */

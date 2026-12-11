@@ -13,6 +13,7 @@ mod keychain;
 mod raid_loot_sync;
 mod saved_vars;
 mod epgp_sync;
+mod forever_bosses;
 mod forever_fight_queue;
 mod forever_log;
 mod forever_log_watcher;

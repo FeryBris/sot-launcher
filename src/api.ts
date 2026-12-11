@@ -259,8 +259,12 @@ export function uploadForeverFights(keys?: string[]): Promise<void> {
 }
 
 /** Ends the run going on now by hand: the website stops showing it in progress. */
-export function endForeverRun(instanceId: number | null, zone: string | null): Promise<void> {
-  return invoke('end_forever_run', { instanceId, zone })
+export function endForeverRun(
+  instanceId: number | null,
+  instanceUid: number | null,
+  zone: string | null,
+): Promise<void> {
+  return invoke('end_forever_run', { instanceId, instanceUid, zone })
 }
 
 /** Deletes every fight not uploaded and forgets which older logs were
@@ -287,6 +291,7 @@ export function onForeverPullStarted(handler: (e: ForeverEncounter) => void): Pr
 /** The player left the last fight's instance (the run is over). */
 export interface ForeverInstanceLeft {
   instanceId: number | null
+  instanceUid?: number | null
   zone: string | null
   leftAtMs: number
 }
