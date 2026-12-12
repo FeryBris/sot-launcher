@@ -198,6 +198,10 @@ pub struct Settings {
     /// list with the fetched ones (forever_log_watcher::handle).
     #[serde(default)]
     pub auto_upload_fights_off: bool,
+    /// Desktop notifications (raid reminders, your loot, EP changes - the
+    /// webview's notifications.ts) unless this is set.
+    #[serde(default)]
+    pub notifications_off: bool,
     /// Applies to every detected WTF/Account/<name> folder, not just one —
     /// a single WoW install can have several (shared PC, multiple
     /// accounts), and each is synced to its own cloud slot (see

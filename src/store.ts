@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import * as api from './api'
+import { checkHomeNotifications, resetNotifications } from './notifications'
 import { isWindows } from './platform'
 import type {
   AddonEntry,
@@ -124,6 +125,7 @@ export const store = reactive<Store>({
     notGuildMember: false,
     autoUploadCharactersOff: false,
     autoUploadFightsOff: false,
+    notificationsOff: false,
     autoUploadRosterOff: false,
     wtfSyncAutoPull: false,
     wtfSyncAutoPush: false,
@@ -298,6 +300,9 @@ let discordPairedUnlisten: (() => void) | null = null
 let discordPairErrorUnlisten: (() => void) | null = null
 let guildDataChangedUnlisten: (() => void) | null = null
 let gameClosedUnlisten: (() => void) | null = null
+/** Home re-read every few minutes, so raid reminders come on time. */
+let homeTimer: ReturnType<typeof setInterval> | null = null
+const HOME_REFRESH_MS = 5 * 60 * 1000
 
 const AUTO_SYNC_DEBOUNCE_MS = 60_000
 let lastAutoSyncSnapshot = ''
@@ -482,6 +487,7 @@ export async function init() {
   void refreshMyLoot()
   void refreshHomeOverview()
   void refreshWtfAccounts()
+  homeTimer ??= setInterval(() => void refreshHomeOverview(), HOME_REFRESH_MS)
 
   // Mirrors the game-close trigger: launcher open is the other natural
   // moment to reconcile a device's accounts against the cloud, before the
@@ -545,6 +551,7 @@ export async function refreshHomeOverview() {
   try {
     store.homeOverview = await api.getHomeOverview()
     store.homeOverviewFetchedAt = Date.now()
+    checkHomeNotifications(store.homeOverview)
   } catch (e) {
     store.homeOverviewError = errorText(e)
   } finally {
@@ -777,6 +784,7 @@ export async function signInWithDiscord() {
 export async function signOutDiscord() {
   try {
     store.settings = await api.clearDiscordLogin()
+    resetNotifications()
     store.siteRoster = null
     store.meFetchedAt = null
     store.meKnown = false
@@ -1313,4 +1321,6 @@ export function disposeStore() {
   discordPairErrorUnlisten?.()
   guildDataChangedUnlisten?.()
   gameClosedUnlisten?.()
+  if (homeTimer) clearInterval(homeTimer)
+  homeTimer = null
 }

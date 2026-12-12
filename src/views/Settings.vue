@@ -113,6 +113,10 @@ async function onCloseToTrayChange(e: Event) {
   await saveCloseToTray((e.target as HTMLInputElement).checked);
 }
 
+async function onNotificationsChange(e: Event) {
+  store.settings = await api.setNotificationsOff(!(e.target as HTMLInputElement).checked);
+}
+
 async function onAutoLaunchChange(e: Event) {
   await saveAutoLaunch((e.target as HTMLInputElement).checked);
 }
@@ -240,6 +244,15 @@ async function onAutoLaunchChange(e: Event) {
       <label class="checkbox-row">
         <input type="checkbox" :checked="store.settings.autoLaunch" @change="onAutoLaunchChange" />
         Automatically sync and start the game when SoT Companion opens
+      </label>
+      <label class="checkbox-row">
+        <input
+          type="checkbox"
+          :checked="!store.settings.notificationsOff"
+          @change="onNotificationsChange"
+        />
+        Desktop notifications: a raid I signed up for starts in 30 minutes, loot for my
+        characters, EP changes
       </label>
     </section>
 

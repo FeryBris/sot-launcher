@@ -206,6 +206,15 @@ export function getMyLoot(): Promise<MyLootResponse> {
 }
 
 /** Home's website overview: EPGP standings, latest awards, next / last raids. */
+export function setNotificationsOff(off: boolean): Promise<Settings> {
+  return invoke('set_notifications_off', { off })
+}
+
+/** A desktop notification; dropped on the Rust side while they're off. */
+export function showNotification(title: string, body: string): Promise<void> {
+  return invoke('show_notification', { title, body })
+}
+
 export function getHomeOverview(): Promise<HomeOverview> {
   return invoke('get_home_overview')
 }

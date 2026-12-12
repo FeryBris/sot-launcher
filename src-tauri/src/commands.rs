@@ -1560,6 +1560,30 @@ pub fn set_auto_upload(app: AppHandle, section: String, enabled: bool) -> Result
 }
 
 #[tauri::command]
+pub fn set_notifications_off(app: AppHandle, off: bool) -> Result<Settings, String> {
+    let mut s = settings::load_settings(&app)?;
+    s.notifications_off = off;
+    settings::save_settings(&app, &s)?;
+    Ok(s)
+}
+
+/// A desktop notification (notifications.ts decides when). Nothing while
+/// they're turned off in Settings.
+#[tauri::command]
+pub fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    if settings::load_settings(&app)?.notifications_off {
+        return Ok(());
+    }
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn run_sync(
     app: AppHandle,
     manifest: Manifest,

@@ -58,6 +58,8 @@ export interface Settings {
   autoUploadCharactersOff: boolean
   /** Forever: live fights wait in the Logs list instead of uploading. */
   autoUploadFightsOff: boolean
+  /** Desktop notifications (notifications.ts) are on unless this is set. */
+  notificationsOff: boolean
   autoUploadRosterOff: boolean
   /** Applies to every detected WTF/Account/<name> folder, not just one —
    *  each account syncs to its own cloud slot rather than picking one as

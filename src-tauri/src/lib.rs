@@ -222,6 +222,7 @@ pub fn run() {
     .plugin(tauri_plugin_shell::init())
     .plugin(updater)
     .plugin(tauri_plugin_process::init())
+    .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_deep_link::init())
     // Reads the setting fresh on every close (not cached), same as any
     // other command, so a change takes effect without a restart.
@@ -293,6 +294,8 @@ pub fn run() {
       commands::get_wtf_cloud_accounts,
       commands::set_wtf_sync_auto_pull,
       commands::set_wtf_sync_auto_push,
+      commands::set_notifications_off,
+      commands::show_notification,
       commands::set_wtf_account_auto_sync_enabled,
       commands::get_wtf_sync_info,
       commands::wtf_push,
