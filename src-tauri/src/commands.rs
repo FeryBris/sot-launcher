@@ -364,6 +364,19 @@ pub fn get_forever_fights(app: AppHandle) -> crate::forever_fight_queue::Forever
     crate::forever_fight_queue::list(&app)
 }
 
+/// The loot the SoT addon recorded in its exported runs (Logs view's run
+/// cards). Empty without a game folder or the addon.
+#[tauri::command]
+pub fn get_forever_loot(app: AppHandle) -> Vec<crate::raid_loot_sync::RecordedLoot> {
+    let Ok(s) = settings::load_settings(&app) else {
+        return Vec::new();
+    };
+    match s.game_path() {
+        Some(path) => crate::raid_loot_sync::read_recorded_loot(Path::new(&path)),
+        None => Vec::new(),
+    }
+}
+
 /// Fetches the fights from Forever's older session logs (not yet fetched
 /// ones) and holds them for the player; `forever-import-finished` reports
 /// how many.

@@ -5,7 +5,7 @@ import { formatDayHeading, formatTime } from '../format'
 import { errorText, goTo } from '../store'
 import PageHelp from '../components/PageHelp.vue'
 import { wingOf } from '../dungeonWings'
-import type { ForeverEncounter, ForeverFight } from '../types'
+import type { ForeverEncounter, ForeverFight, RecordedLoot } from '../types'
 
 // Logs (owner, 2026-12-08): a compact card per run - one trip through a
 // dungeon or raid - with its kills / wipes and one upload status; a click
@@ -14,6 +14,8 @@ import type { ForeverEncounter, ForeverFight } from '../types'
 // Uploading is on Sync > Logs ("Sync" opens it; owner, 2026-12-11).
 
 const fights = ref<ForeverFight[]>([])
+/** The SoT addon's recorded loot (its exported runs; written on /reload or logout). */
+const loot = ref<RecordedLoot[]>([])
 const lastError = ref<string | null>(null)
 const loading = ref(true)
 const loadError = ref('')
@@ -60,9 +62,10 @@ async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    const result = await api.getForeverFights()
+    const [result, recorded] = await Promise.all([api.getForeverFights(), api.getForeverLoot()])
     fights.value = result.fights
     lastError.value = result.lastError
+    loot.value = recorded
   } catch (e) {
     loadError.value = errorText(e)
   } finally {
@@ -220,6 +223,20 @@ function bossRows(run: Run): BossRow[] {
   })
 }
 
+/** Loot is the run's when it dropped between its first pull and the last (with trash either side). */
+const LOOT_SLACK_MS = 30 * 60 * 1000
+
+/** What dropped in a run: the addon's drops in its time (they're all this
+ *  player's own records, and they're only in one place at a time; the
+ *  addon's zone name may be spelt unlike the combat log's). */
+function runLoot(run: Run): RecordedLoot[] {
+  return loot.value.filter(
+    (l) => l.atMs !== null && l.atMs >= run.startMs - LOOT_SLACK_MS && l.atMs <= run.endMs + LOOT_SLACK_MS,
+  )
+}
+
+const RARITY_CLASS: Record<number, string> = { 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'legendary' }
+
 const BOSS_STATE_TEXT = { killed: 'Killed', wipe: 'Wipe', live: 'In progress', 'not-yet': 'Not yet' } as const
 
 function bossStateText(row: BossRow): string {
@@ -346,6 +363,12 @@ function statusText(f: ForeverFight): string {
             <span class="boss-state">{{ bossStateText(row) }}</span>
           </li>
         </ul>
+        <ul v-if="runLoot(ongoing).length" class="loot">
+          <li v-for="l in runLoot(ongoing)" :key="`${l.itemId}-${l.atMs}-${l.looter}`" class="loot-row">
+            <span class="loot-item" :class="RARITY_CLASS[l.rarity ?? 0]">[{{ l.name }}]</span>
+            <span class="loot-meta">{{ l.looter }}<template v-if="l.source"> · {{ l.source }}</template></span>
+          </li>
+        </ul>
         <div class="card-actions">
           <button class="link-btn end-run" title="Left the instance or done: stop showing it in progress" @click="endRun(ongoing)">
             End run
@@ -384,6 +407,12 @@ function statusText(f: ForeverFight): string {
                   <span class="pull-meta">
                     {{ formatTime(new Date(f.startedAtMs)) }} · {{ duration(f) }} · {{ statusText(f) }}
                   </span>
+                </li>
+              </ul>
+              <ul v-if="runLoot(r).length" class="loot">
+                <li v-for="l in runLoot(r)" :key="`${l.itemId}-${l.atMs}-${l.looter}`" class="loot-row">
+                  <span class="loot-item" :class="RARITY_CLASS[l.rarity ?? 0]">[{{ l.name }}]</span>
+                  <span class="loot-meta">{{ l.looter }}<template v-if="l.source"> · {{ l.source }}</template></span>
                 </li>
               </ul>
             </div>
@@ -585,6 +614,50 @@ input[type='checkbox'] {
 .boss-row.not-yet .boss-name {
   color: var(--text-dim);
   font-weight: 400;
+}
+
+/* What dropped (the SoT addon's loot records): item in its quality colour, then who got it. */
+.loot {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.loot-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.loot-item {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loot-item.uncommon {
+  color: #1eff00;
+}
+
+.loot-item.rare {
+  color: #0070dd;
+}
+
+.loot-item.epic {
+  color: #a335ee;
+}
+
+.loot-item.legendary {
+  color: #ff8000;
+}
+
+.loot-meta {
+  color: var(--text-dim);
+  flex-shrink: 0;
 }
 
 /* Past runs: compact cards */

@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-shell'
 import type {
+  RecordedLoot,
   CombatLogSession,
   CombinedSyncResult,
   DebugLogEntry,
@@ -272,6 +273,11 @@ export function onCombatLogSessionCompleted(
 /** Forever fights: queued for upload and uploaded this session. */
 export function getForeverFights(): Promise<ForeverFights> {
   return invoke('get_forever_fights')
+}
+
+/** The loot the SoT addon recorded in its exported runs (oldest first). */
+export function getForeverLoot(): Promise<RecordedLoot[]> {
+  return invoke('get_forever_loot')
 }
 
 /** Fetches the fights from Forever's older session logs (each log once);

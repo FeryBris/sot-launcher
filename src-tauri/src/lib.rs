@@ -273,6 +273,7 @@ pub fn run() {
       commands::sync_combat_session_to_web,
       commands::reprocess_combat_log,
       commands::get_forever_fights,
+      commands::get_forever_loot,
       commands::import_forever_logs,
       commands::upload_forever_fights,
       commands::set_forever_fights_ignored,

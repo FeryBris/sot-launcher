@@ -128,3 +128,52 @@ pub fn read_captured_raids(game_path: &Path) -> Result<Vec<CapturedRaid>, String
     raids.sort_by(|a, b| b.raid_id.cmp(&a.raid_id)); // newest first
     Ok(raids)
 }
+
+/// One item the SoT addon saw drop in a recorded raid or dungeon run (its
+/// export's `loot`), for the Logs view's run cards.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedLoot {
+    pub item_id: i64,
+    pub name: String,
+    pub looter: String,
+    /// The boss it dropped from, or "Trash".
+    pub source: Option<String>,
+    /// The game's zone name ("Blackrock Spire").
+    pub zone: Option<String>,
+    /// Server time, ms; missing in exports from before SoT 1.0.8.
+    pub at_ms: Option<i64>,
+    pub rarity: Option<i64>,
+}
+
+/// Every drop in the runs the SoT addon has exported (SoT.lua and the
+/// older files), oldest first. The run being recorded now isn't exported
+/// yet, and the game writes the file only on /reload or logout.
+pub fn read_recorded_loot(game_path: &Path) -> Vec<RecordedLoot> {
+    let mut loot: Vec<RecordedLoot> = read_captured_raids(game_path)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|raid| serde_json::from_str::<serde_json::Value>(&raid.raid_json).ok())
+        .flat_map(|export| {
+            let zone = export["zone"].as_str().map(str::to_string);
+            export["loot"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(move |row| {
+                    Some(RecordedLoot {
+                        item_id: row["id"].as_i64()?,
+                        name: row["name"].as_str().unwrap_or("").to_string(),
+                        looter: row["looter"].as_str()?.to_string(),
+                        source: row["source"].as_str().map(str::to_string),
+                        zone: row["zone"].as_str().map(str::to_string).or_else(|| zone.clone()),
+                        at_ms: row["unix"].as_i64().map(|s| s * 1000),
+                        rarity: row["rarity"].as_i64(),
+                    })
+                })
+        })
+        .collect();
+    loot.sort_by_key(|l| l.at_ms.unwrap_or(0));
+    loot
+}

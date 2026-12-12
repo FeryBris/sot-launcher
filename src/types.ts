@@ -577,6 +577,21 @@ export interface ForeverFight {
   status: 'fetched' | 'pending' | 'ignored' | 'uploaded'
 }
 
+/** An item the SoT addon saw drop in a recorded run (get_forever_loot). */
+export interface RecordedLoot {
+  itemId: number
+  name: string
+  looter: string
+  /** The boss it dropped from, or "Trash". */
+  source: string | null
+  /** The game's zone name. */
+  zone: string | null
+  /** Server time; null in exports from before SoT 1.0.8. */
+  atMs: number | null
+  /** 2 uncommon, 3 rare, 4 epic, 5 legendary. */
+  rarity: number | null
+}
+
 export interface ForeverFights {
   fights: ForeverFight[]
   /** The last upload's error, if the queue is stuck (not signed in, offline...). */
