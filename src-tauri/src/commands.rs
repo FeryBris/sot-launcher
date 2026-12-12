@@ -1357,6 +1357,51 @@ async fn get_home_overview_inner(
     })
 }
 
+/// Fetches GET /addon-data (council wishlists, tonight's signups) and
+/// writes it into the SoT addon (addon_data.rs) - Forever only. True when
+/// the file was written (changed); false without the SoT addon, or when
+/// nothing changed.
+#[tauri::command]
+pub async fn refresh_addon_data(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let result = refresh_addon_data_inner(&app, &state).await;
+    if let Ok(true) = result {
+        crate::debug_log::verbose(&app, "refresh_addon_data", "wrote the website's data into the SoT addon");
+    }
+    crate::debug_log::log_on_err(&app, "refresh_addon_data", result)
+}
+
+async fn refresh_addon_data_inner(app: &AppHandle, state: &State<'_, AppState>) -> Result<bool, String> {
+    let s = settings::load_settings(app)?;
+    if s.active_client != GameClient::Forever {
+        return Ok(false);
+    }
+    let Some(game_path) = s.game_path() else {
+        return Ok(false);
+    };
+    let token = crate::keychain::get_token()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| "sign in with Discord first".to_string())?;
+    let url = format!("{}/addon-data", crate::config::api_base_url());
+    let resp = state
+        .http
+        .get(&url)
+        .bearer_auth(token)
+        .headers(crate::config::api_headers())
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let resp = crate::api_error::ensure_ok(resp, "fetching the addon data").await?;
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let data: serde_json::Value = serde_json::from_str(&body).map_err(|_| {
+        "the website doesn't have this yet - it shows after the next site update".to_string()
+    })?;
+    if !data.is_object() {
+        return Err("the website's addon data isn't an object".to_string());
+    }
+    crate::addon_data::write(Path::new(&game_path), &data)
+}
+
 #[derive(serde::Deserialize)]
 struct PairResponse {
     token: String,

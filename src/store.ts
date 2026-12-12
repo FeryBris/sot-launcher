@@ -552,10 +552,23 @@ export async function refreshHomeOverview() {
     store.homeOverview = await api.getHomeOverview()
     store.homeOverviewFetchedAt = Date.now()
     checkHomeNotifications(store.homeOverview)
+    void refreshAddonData()
   } catch (e) {
     store.homeOverviewError = errorText(e)
   } finally {
     store.homeOverviewLoading = false
+  }
+}
+
+/** The website's data for the SoT addon (wishlists, tonight's signups):
+ *  with every Home refresh and before the game starts. Quiet on failure -
+ *  the game keeps the last file. */
+export async function refreshAddonData() {
+  if (!supports('siteOverview') || !store.settings.discordSignedIn || !currentGamePath()) return
+  try {
+    await api.refreshAddonData()
+  } catch (e) {
+    console.warn('addon data:', errorText(e))
   }
 }
 
@@ -1297,6 +1310,7 @@ export async function playNow() {
     await syncNow()
     if (store.syncError) return
   }
+  await refreshAddonData()
   try {
     await api.launchGame()
   } catch (e) {

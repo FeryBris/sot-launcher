@@ -1,3 +1,4 @@
+mod addon_data;
 mod combat_log_chunker;
 mod combat_log_parser;
 mod combat_log_watcher;
@@ -290,6 +291,7 @@ pub fn run() {
       commands::set_raid_ignored,
       commands::get_my_loot,
       commands::get_home_overview,
+      commands::refresh_addon_data,
       commands::get_wtf_accounts,
       commands::get_wtf_cloud_accounts,
       commands::set_wtf_sync_auto_pull,

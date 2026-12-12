@@ -205,7 +205,7 @@ export function getMyLoot(): Promise<MyLootResponse> {
   return invoke('get_my_loot')
 }
 
-/** Home's website overview: EPGP standings, latest awards, next / last raids. */
+/** Desktop notifications on / off (Settings). */
 export function setNotificationsOff(off: boolean): Promise<Settings> {
   return invoke('set_notifications_off', { off })
 }
@@ -215,8 +215,15 @@ export function showNotification(title: string, body: string): Promise<void> {
   return invoke('show_notification', { title, body })
 }
 
+/** Home's website overview: EPGP standings, latest awards, next / last raids. */
 export function getHomeOverview(): Promise<HomeOverview> {
   return invoke('get_home_overview')
+}
+
+/** Writes the website's wishlists and tonight's signups into the SoT addon
+ *  (WebData.lua); true when the file changed. */
+export function refreshAddonData(): Promise<boolean> {
+  return invoke('refresh_addon_data')
 }
 
 /** SoTEPGP's ledger and the item names in the SoT SavedVariables (Loot page). */
