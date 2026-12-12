@@ -4,6 +4,7 @@ import * as api from '../api'
 import { formatDayHeading, formatTime } from '../format'
 import { errorText, goTo } from '../store'
 import PageHelp from '../components/PageHelp.vue'
+import { wingOf } from '../dungeonWings'
 import type { ForeverEncounter, ForeverFight } from '../types'
 
 // Logs (owner, 2026-12-08): a compact card per run - one trip through a
@@ -96,7 +97,10 @@ const notUploaded = computed(
 
 interface Run {
   key: string
+  /** The combat log's zone name (End run sends it to the website). */
   zone: string
+  /** What the card says: the wing (Upper Blackrock Spire) or the zone. */
+  title: string
   instanceId: number | null
   instanceUid: number | null
   fights: ForeverFight[]
@@ -106,6 +110,8 @@ interface Run {
 
 const instanceOf = (f: ForeverFight) => f.encounters[0]?.instanceId ?? null
 const copyOf = (f: ForeverFight) => f.encounters.find((e) => e.instanceUid)?.instanceUid ?? null
+/** A fight's wing, when its zone holds several dungeons (Blackrock Spire, Dire Maul...). */
+const wingOfFight = (f: ForeverFight) => f.encounters.map((e) => wingOf(e.encounterId)).find((w) => w) ?? null
 
 /** Runs, newest first: the same instance, pulls under RUN_GAP_MS apart, in
  *  the same copy of it when known (a new group is a new run - Lower and
@@ -116,7 +122,9 @@ const runs = computed<Run[]>(() => {
   const all: Run[] = []
   for (const f of sorted) {
     const zone = f.zone ?? 'Unknown zone'
-    const current = open.get(zone)
+    // Lower and Upper Blackrock Spire share a zone name: a run per wing.
+    const title = wingOfFight(f) ?? zone
+    const current = open.get(title)
     const copy = copyOf(f)
     const sameCopy = !current?.instanceUid || !copy || current.instanceUid === copy
     if (current && sameCopy && f.startedAtMs - current.endMs < RUN_GAP_MS) {
@@ -128,13 +136,14 @@ const runs = computed<Run[]>(() => {
     const fresh: Run = {
       key: f.key,
       zone,
+      title,
       instanceId: instanceOf(f),
       instanceUid: copy,
       fights: [f],
       startMs: f.startedAtMs,
       endMs: f.endedAtMs,
     }
-    open.set(zone, fresh)
+    open.set(title, fresh)
     all.push(fresh)
   }
   return all.sort((a, b) => b.startMs - a.startMs)
@@ -149,9 +158,11 @@ const runs = computed<Run[]>(() => {
 const ongoing = computed<Run | null>(() => {
   const l = live.value
   if (l) {
+    const wing = wingOf(l.encounterId)
     const same = runs.value.find(
       (r) =>
         r.instanceId === l.instanceId &&
+        (!wing || r.title === wing) &&
         (!r.instanceUid || !l.instanceUid || r.instanceUid === l.instanceUid) &&
         now.value - r.endMs < RUN_GAP_MS,
     )
@@ -160,6 +171,7 @@ const ongoing = computed<Run | null>(() => {
     return {
       key: 'live',
       zone: named ?? 'Current instance',
+      title: wing ?? named ?? 'Current instance',
       instanceId: l.instanceId,
       instanceUid: l.instanceUid ?? null,
       fights: [],
@@ -188,14 +200,14 @@ interface BossRow {
  */
 function bossRows(run: Run): BossRow[] {
   const order = new Map<string, number[]>()
-  for (const r of runs.value.filter((x) => x.instanceId === run.instanceId)) {
+  for (const r of runs.value.filter((x) => x.instanceId === run.instanceId && x.title === run.title)) {
     const names = r.fights.flatMap((f) => f.encounters.map((e) => e.name))
     ;[...new Set(names)].forEach((name, i) => {
       if (!order.has(name)) order.set(name, [])
       order.get(name)!.push(i / Math.max(1, names.length))
     })
   }
-  if (live.value && !order.has(live.value.name)) order.set(live.value.name, [1])
+  if (live.value && run === ongoing.value && !order.has(live.value.name)) order.set(live.value.name, [1])
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
   const names = [...order.entries()].sort((a, b) => avg(a[1]) - avg(b[1])).map(([n]) => n)
 
@@ -323,7 +335,7 @@ function statusText(f: ForeverFight): string {
         <header class="current-head">
           <span class="live-dot" :class="{ on: !!live }" />
           <span class="card-text">
-            <span class="card-name">{{ ongoing.zone }}</span>
+            <span class="card-name">{{ ongoing.title }}</span>
             <span class="card-meta">{{ live ? 'Now' : 'Last pull ' + formatTime(new Date(ongoing.endMs)) }} · {{ summary(ongoing) }}</span>
           </span>
           <span class="upload-state" :class="uploadState(ongoing).tone">{{ uploadState(ongoing).text }}</span>
@@ -346,7 +358,7 @@ function statusText(f: ForeverFight): string {
         <article v-for="r in pastRuns" :key="r.key" class="card" :class="{ open: expanded.has(r.key) }">
           <button class="card-head" @click="toggle(r)">
             <span class="card-text">
-              <span class="card-name">{{ r.zone }}</span>
+              <span class="card-name">{{ r.title }}</span>
               <span class="card-date">{{ formatDayHeading(new Date(r.startMs)) }}</span>
               <span class="card-meta">{{ summary(r) }}</span>
             </span>
