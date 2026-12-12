@@ -1332,7 +1332,9 @@ pub async fn get_home_overview(
     crate::debug_log::log_on_err(&app, "get_home_overview", result)
 }
 
-async fn get_home_overview_inner(state: &State<'_, AppState>) -> Result<serde_json::Value, String> {
+async fn get_home_overview_inner(
+    state: &State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
     let token = crate::keychain::get_token()
         .filter(|t| !t.is_empty())
         .ok_or_else(|| "sign in with Discord first".to_string())?;
@@ -1347,8 +1349,12 @@ async fn get_home_overview_inner(state: &State<'_, AppState>) -> Result<serde_js
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let resp = crate::api_error::ensure_ok(resp, "fetching loot").await?;
-    resp.json().await.map_err(|e| e.to_string())
+    let resp = crate::api_error::ensure_ok(resp, "fetching the website overview").await?;
+    // An older website answers this path with something that isn't JSON.
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    serde_json::from_str(&body).map_err(|_| {
+        "the website doesn't have this yet - it shows after the next site update".to_string()
+    })
 }
 
 #[derive(serde::Deserialize)]
