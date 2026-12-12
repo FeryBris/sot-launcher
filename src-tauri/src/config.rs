@@ -92,6 +92,11 @@ pub fn api_headers() -> reqwest::header::HeaderMap {
         headers.insert("X-API-KEY", value);
     }
     headers.insert("X-SoT-Client", reqwest::header::HeaderValue::from_static(client_name()));
+    // Which Companion it is - the site lists old versions (Admin > Launcher > Companions).
+    headers.insert(
+        "X-SoT-Version",
+        reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION")),
+    );
     headers
 }
 

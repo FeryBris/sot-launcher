@@ -1504,12 +1504,16 @@ pub async fn fetch_launcher_me(app: AppHandle, state: State<'_, AppState>) -> Re
             .filter(|t| !t.is_empty())
             .ok_or_else(|| "sign in with Discord first".to_string())?;
         let url = format!("{}/me", crate::config::api_base_url());
+        // The upload queue's state goes along, for the officers' Companions page.
+        let (queued, failing) = crate::forever_fight_queue::health(&app);
         let resp = state
             .http
             .get(&url)
             .bearer_auth(token)
             .headers(crate::config::api_headers())
             .header("Accept", "application/json")
+            .header("X-SoT-Queued", queued.to_string())
+            .header("X-SoT-Upload-Failing", if failing { "1" } else { "0" })
             .send()
             .await
             .map_err(|e| e.to_string())?;

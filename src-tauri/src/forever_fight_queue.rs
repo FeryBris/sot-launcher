@@ -235,6 +235,12 @@ pub fn list(app: &AppHandle) -> ForeverFights {
     }
 }
 
+/// What GET /me reports to the site (Admin > Launcher > Companions): how
+/// many fights wait in the queue and whether the last upload failed.
+pub fn health(app: &AppHandle) -> (usize, bool) {
+    (pending(app).len(), LAST_ERROR.lock().unwrap().is_some())
+}
+
 /// Uploads every queued fight, oldest first, stopping at the first failure
 /// (the next call - after the next fight, or the watcher's retry tick -
 /// tries again). Does nothing while another run is still going.
