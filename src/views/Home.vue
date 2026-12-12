@@ -6,6 +6,7 @@ import {
   askToSignIn,
   currentGamePath,
   goTo,
+  refreshHomeOverview,
   refreshMyLoot,
   sotAddonStatus,
   store,
@@ -15,6 +16,7 @@ import { openCharacterPage } from '../api';
 import type { SyncedCharacter } from '../types';
 import LegacyCard from '../components/LegacyCard.vue';
 import MyLoot from '../components/MyLoot.vue';
+import SiteOverview from '../components/SiteOverview.vue';
 import { legacyByAccount } from '../legacy';
 import FetchedAgo from '../components/FetchedAgo.vue';
 import PageHelp from '../components/PageHelp.vue';
@@ -266,6 +268,19 @@ function viewCharacterOnWeb(character: SyncedCharacter) {
           :show-account="accountLegacies.length > 1"
         />
       </div>
+    </section>
+
+    <section v-if="supports('siteOverview')" class="loot">
+      <div class="loot-heading">
+        <h2>From the website</h2>
+        <FetchedAgo
+          v-if="store.settings.discordSignedIn"
+          :at="store.homeOverviewFetchedAt"
+          :loading="store.homeOverviewLoading"
+          @refresh="refreshHomeOverview"
+        />
+      </div>
+      <SiteOverview />
     </section>
 
     <section v-if="supports('myLoot')" class="loot">

@@ -399,6 +399,105 @@ export interface MyLootResponse {
   characters: MyLootCharacter[]
 }
 
+/** A character on the Loot tab; `isMine` = one of the signed-in user's. */
+export interface LootCharacter {
+  id: number
+  name: string
+  /** WoW class token, e.g. "DeathKnight" - null when the site never resolved it. */
+  class: string | null
+  isMine: boolean
+}
+
+export interface EpgpStanding {
+  character: LootCharacter
+  ep: number
+  gp: number
+  /** null before the first SoTEPGP upload (no base GP to divide by). */
+  pr: number | null
+}
+
+export interface LootAward {
+  id: number
+  character: LootCharacter
+  item: { id: number; wowheadId: number; name: string; quality: string | null; icon: string | null }
+  bossName: string | null
+  raidName: string | null
+  response: string | null
+  /** GP the EPGP ledger charged for this award; null when it charged none. */
+  gp: number | null
+  givenAt: FormattedDate | null
+}
+
+export interface UpcomingRaid {
+  id: number
+  name: string
+  instance: string | null
+  startsAt: FormattedDate | null
+  /** Signups that come (not bench / tentative / absence). */
+  signedUp: number
+  /** The user's own answer: signed / late / tentative / bench / absence; null = none. */
+  myAnswer: string | null
+  url: string
+}
+
+export interface RecentRaid {
+  id: number
+  name: string
+  instance: string | null
+  startedAt: FormattedDate | null
+  bossKills: number
+  players: number
+  url: string
+}
+
+/** GET /home - what the website knows, for the Companion's Home. */
+export interface HomeOverview {
+  epgp: {
+    settings: {
+      baseGp: number
+      minEp: number
+      decayPercent: number
+      exportedBy: string | null
+      exportedAt: FormattedDate | null
+    } | null
+    standings: EpgpStanding[]
+  }
+  /** The current tier's latest awards from published raids, newest first. */
+  awards: LootAward[]
+  upcomingRaids: UpcomingRaid[]
+  recentRaids: RecentRaid[]
+}
+
+/** One row of SoTEPGP's ledger export (deltas; standings are their sums). */
+export interface LedgerEntry {
+  id: string
+  kind: 'ep' | 'gp' | 'boss' | 'loot' | 'undo' | 'decay' | string
+  character: string
+  ep: number
+  gp: number
+  reason?: string
+  boss?: string
+  itemId?: number
+  difficulty?: string
+  by?: string
+  /** Unix seconds. */
+  at: number
+}
+
+export interface LedgerExport {
+  exportedAt?: number
+  exportedBy?: string
+  settings?: { baseGp?: number; minEp?: number; decayPercent?: number; bossEp?: number }
+  entries?: LedgerEntry[]
+}
+
+/** get_local_loot: the Loot page's data, all from SavedVariables. */
+export interface LocalLoot {
+  epgp: LedgerExport | null
+  /** Item id -> name and WoW quality (0-7), from the item links in the files. */
+  items: Record<string, { name: string; quality: number | null }>
+}
+
 /** One recorded attempt at syncing data to the guild website — see
  *  Settings > Sync Logs. `error` is set only when `success` is false. */
 export interface SyncLogEntry {

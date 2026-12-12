@@ -16,6 +16,8 @@ import type {
   LutrisGame,
   Manifest,
   MyLootResponse,
+  HomeOverview,
+  LocalLoot,
   LauncherMe,
   Settings,
   SyncableCombatLogSession,
@@ -203,6 +205,16 @@ export function getMyLoot(): Promise<MyLootResponse> {
   return invoke('get_my_loot')
 }
 
+/** Home's website overview: EPGP standings, latest awards, next / last raids. */
+export function getHomeOverview(): Promise<HomeOverview> {
+  return invoke('get_home_overview')
+}
+
+/** SoTEPGP's ledger and the item names in the SoT SavedVariables (Loot page). */
+export function getLocalLoot(): Promise<LocalLoot> {
+  return invoke('get_local_loot')
+}
+
 /** Combat log session chunks captured so far this session (see
  *  src-tauri/src/combat_log_chunker.rs), each annotated with whether
  *  this launcher has already synced it — powers the Logs tab. */
@@ -329,6 +341,13 @@ export function openCharacterPage(apiBaseUrl: string, name: string, tab?: string
   // The character page opens the tab named in ?tab= (e.g. "legacy").
   site.search = tab ? `?tab=${encodeURIComponent(tab)}` : ''
   return open(site.toString())
+}
+
+/** Opens a page of the guild site the website itself linked (a raid's
+ *  `url` in the Home overview) in the system browser. */
+export function openSitePage(url: string): Promise<void> {
+  if (!/^https?:\/\//.test(url)) return Promise.resolve()
+  return open(url)
 }
 
 /** Opens an item's Wowhead page (WotLK client DB) in the system browser. */

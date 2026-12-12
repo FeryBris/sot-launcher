@@ -1197,6 +1197,17 @@ pub fn get_epgp_export(app: AppHandle) -> Result<Option<crate::epgp_sync::EpgpEx
     crate::epgp_sync::read_epgp_export(Path::new(&game_path))
 }
 
+/// The Loot page: SoTEPGP's ledger and the item names from the SoT
+/// SavedVariables (local only, nothing from the website).
+#[tauri::command]
+pub fn get_local_loot(app: AppHandle) -> Result<crate::epgp_sync::LocalLoot, String> {
+    let s = settings::load_settings(&app)?;
+    let game_path = s
+        .game_path()
+        .ok_or_else(|| "no game folder configured".to_string())?;
+    crate::epgp_sync::read_local_loot(Path::new(&game_path))
+}
+
 #[derive(serde::Serialize)]
 struct SyncEpgpPayload<'a> {
     #[serde(rename = "epgpJson")]
@@ -1302,6 +1313,40 @@ async fn get_my_loot_inner(
         .header("Accept", "application/json");
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
+    let resp = crate::api_error::ensure_ok(resp, "fetching loot").await?;
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+/// Fetches Home's website overview (GET /home: EPGP standings, latest
+/// awards, next and last raids). Relayed as raw JSON, like get_my_loot -
+/// the frontend is the only reader.
+#[tauri::command]
+pub async fn get_home_overview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let result = get_home_overview_inner(&state).await;
+    if result.is_ok() {
+        crate::debug_log::verbose(&app, "get_home_overview", "fetched the home overview from web");
+    }
+    crate::debug_log::log_on_err(&app, "get_home_overview", result)
+}
+
+async fn get_home_overview_inner(state: &State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let token = crate::keychain::get_token()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| "sign in with Discord first".to_string())?;
+
+    let url = format!("{}/home", crate::config::api_base_url());
+    let resp = state
+        .http
+        .get(&url)
+        .bearer_auth(token)
+        .headers(crate::config::api_headers())
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     let resp = crate::api_error::ensure_ok(resp, "fetching loot").await?;
     resp.json().await.map_err(|e| e.to_string())
 }

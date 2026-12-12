@@ -10,6 +10,7 @@ import type {
   InstalledState,
   Manifest,
   MyLootResponse,
+  HomeOverview,
   Settings,
   SiteGuildRoster,
   SyncProgress,
@@ -79,6 +80,12 @@ interface Store {
    *  polled: re-fetched when Home is opened or the window comes back, once
    *  it's older than SITE_DATA_STALE_MS (refreshStaleSiteData). */
   myLoot: MyLootResponse | null
+  /** Home's website overview (EPGP, latest awards, next / last raids) -
+   *  refreshed like myLoot (refreshStaleSiteData). */
+  homeOverview: HomeOverview | null
+  homeOverviewLoading: boolean
+  homeOverviewError: string
+  homeOverviewFetchedAt: number | null
   myLootLoading: boolean
   myLootError: string
   myLootFetchedAt: number | null
@@ -153,6 +160,10 @@ export const store = reactive<Store>({
   meFetchedAt: null,
   meKnown: false,
   myLoot: null,
+  homeOverview: null,
+  homeOverviewLoading: false,
+  homeOverviewError: '',
+  homeOverviewFetchedAt: null,
   myLootLoading: false,
   myLootError: '',
   myLootFetchedAt: null,
@@ -186,7 +197,7 @@ export function answerConfirm(value: boolean) {
 }
 
 /** The app's pages (sidebar order). */
-export type AppPage = 'home' | 'sync' | 'logs' | 'raids' | 'addons' | 'backups' | 'settings'
+export type AppPage = 'home' | 'sync' | 'logs' | 'raids' | 'loot' | 'addons' | 'backups' | 'settings'
 
 /** Which page is shown - here rather than in App.vue so an empty state on
  *  any page can send the user where the fix is (goTo). */
@@ -333,8 +344,8 @@ async function maybeAutoSyncGuildData() {
  *  ENCOUNTER markers, uploaded as they end). Raids (and EPGP) on Forever
  *  come from the SoT and SoT_EPGP addons. */
 export const CLIENT_FEATURES = {
-  wotlk: { addons: true, characterSync: true, myLoot: true, wtfSync: true, combatLogs: true, raids: true },
-  forever: { addons: true, characterSync: true, myLoot: false, wtfSync: false, combatLogs: true, raids: true },
+  wotlk: { addons: true, characterSync: true, myLoot: true, wtfSync: true, combatLogs: true, raids: true, loot: false, siteOverview: false },
+  forever: { addons: true, characterSync: true, myLoot: false, wtfSync: false, combatLogs: true, raids: true, loot: true, siteOverview: true },
 } as const satisfies Record<GameClient, Record<string, boolean>>
 
 export type ClientFeature = keyof (typeof CLIENT_FEATURES)['wotlk']
@@ -392,6 +403,7 @@ export async function switchClient(client: GameClient) {
   await refreshManifest()
   void refreshAndAutoSyncGuild()
   void refreshMyLoot()
+  void refreshHomeOverview()
   void refreshWtfAccounts()
 }
 
@@ -436,6 +448,7 @@ export async function init() {
     void refreshMe()
     void autoSyncGuild()
     void refreshMyLoot()
+  void refreshHomeOverview()
     // The addon list depends on the player's rank (officer / GM addons).
     void refreshManifest()
   })
@@ -466,6 +479,7 @@ export async function init() {
   // Guild status first, so the roster auto-upload knows who's guild master.
   void refreshMe().then(() => refreshAndAutoSyncGuild())
   void refreshMyLoot()
+  void refreshHomeOverview()
   void refreshWtfAccounts()
 
   // Mirrors the game-close trigger: launcher open is the other natural
@@ -514,6 +528,26 @@ export async function refreshMyLoot() {
     store.myLootError = errorText(e)
   } finally {
     store.myLootLoading = false
+  }
+}
+
+/** Fetches Home's website overview (GET /home) - not polled, re-fetched
+ *  when Home is shown once it's stale (refreshStaleSiteData). */
+export async function refreshHomeOverview() {
+  if (!supports('siteOverview') || !store.settings.discordSignedIn) {
+    store.homeOverview = null
+    store.homeOverviewFetchedAt = null
+    return
+  }
+  store.homeOverviewLoading = true
+  store.homeOverviewError = ''
+  try {
+    store.homeOverview = await api.getHomeOverview()
+    store.homeOverviewFetchedAt = Date.now()
+  } catch (e) {
+    store.homeOverviewError = errorText(e)
+  } finally {
+    store.homeOverviewLoading = false
   }
 }
 
@@ -984,6 +1018,7 @@ export function refreshStaleSiteData(page: AppPage) {
   }
   if (page === 'home' && !store.myLootLoading && isStale(store.myLootFetchedAt)) {
     void refreshMyLoot()
+  void refreshHomeOverview()
   }
   if (page === 'addons' && !store.loadingManifest && !store.syncing && isStale(store.manifestFetchedAt)) {
     void refreshManifest()

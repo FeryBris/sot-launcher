@@ -49,3 +49,96 @@ fn parse_export(json: String) -> Result<EpgpExport, String> {
     })
 }
 
+/// The Loot page's local data: SoTEPGP's whole ledger as the addon exported
+/// it (entries, settings, item values) and the names of the items the
+/// SavedVariables mention - the export itself only carries item ids.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalLoot {
+    /// The ledger export (`json`), parsed - None before the addon saved one.
+    pub epgp: Option<serde_json::Value>,
+    /// Item id -> name and quality, from every item link in the SoT files.
+    pub items: std::collections::HashMap<u32, LinkedItem>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LinkedItem {
+    pub name: String,
+    /// WoW quality 0-7 from the link's colour code (`|cnIQ4:`), when it has one.
+    pub quality: Option<u8>,
+}
+
+/// Files whose item links name the ledger's and the raids' items.
+const ITEM_LINK_FILES: [&str; 4] = ["SoT_EPGP.lua", "SoTEPGP.lua", "SoT.lua", "SoTRaid.lua"];
+
+pub fn read_local_loot(game_path: &Path) -> Result<LocalLoot, String> {
+    let epgp = read_epgp_export(game_path)?
+        .map(|export| serde_json::from_str(&export.json).map_err(|e| e.to_string()))
+        .transpose()?;
+
+    let mut items = std::collections::HashMap::new();
+    for file in ITEM_LINK_FILES {
+        let Some(path) = crate::guild_sync::find_saved_variables_file(game_path, file) else {
+            continue;
+        };
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            for (id, item) in item_links(&raw) {
+                items.entry(id).or_insert(item);
+            }
+        }
+    }
+
+    Ok(LocalLoot { epgp, items })
+}
+
+/// Every `|Hitem:<id>:...|h[<name>]|h` link in a SavedVariables file, with
+/// the quality from the colour code before it (`|cnIQ<q>:` on Forever,
+/// `|cff<hex>` elsewhere gives none).
+pub fn item_links(raw: &str) -> Vec<(u32, LinkedItem)> {
+    let mut found = Vec::new();
+    let mut rest = raw;
+    while let Some(at) = rest.find("|Hitem:") {
+        let before = &rest[..at];
+        let after = &rest[at + "|Hitem:".len()..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let name = after.find("|h[").and_then(|start| {
+            let tail = &after[start + 3..];
+            tail.find("]|h").map(|end| tail[..end].to_string())
+        });
+        if let (Ok(id), Some(name)) = (digits.parse::<u32>(), name) {
+            // The colour code sits right before the link, within the same string.
+            let quality = before
+                .rfind("|cnIQ")
+                .filter(|q| !before[*q..].contains('"'))
+                .and_then(|q| before[q + 5..].chars().next())
+                .and_then(|c| c.to_digit(10))
+                .map(|d| d as u8);
+            found.push((id, LinkedItem { name, quality }));
+        }
+        rest = after;
+    }
+    found
+}
+
+#[cfg(test)]
+mod item_link_tests {
+    use super::*;
+
+    #[test]
+    fn reads_id_name_and_quality() {
+        let raw = r#"["link"] = "|cnIQ2:|Hitem:15235::::::::51:1491:::1:12730::::::|h[Crescent Edge of Spirit]|h|r",
+["other"] = "|Hitem:19022::|h[Nat Pagle's Extreme Angler FC-5000]|h|r","#;
+        let links = item_links(raw);
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].0, 15235);
+        assert_eq!(
+            links[0].1,
+            LinkedItem {
+                name: "Crescent Edge of Spirit".into(),
+                quality: Some(2)
+            }
+        );
+        assert_eq!(links[1].0, 19022);
+        assert_eq!(links[1].1.quality, None);
+    }
+}

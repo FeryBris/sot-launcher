@@ -6,6 +6,7 @@ import AddonsView from './views/Addons.vue';
 import LogsView from './views/Logs.vue';
 import ForeverLogsView from './views/ForeverLogs.vue';
 import RaidsView from './views/Raids.vue';
+import LootView from './views/Loot.vue';
 import SettingsView from './views/Settings.vue';
 import SyncView from './views/Sync.vue';
 import BackupsView from './views/Backups.vue';
@@ -91,6 +92,8 @@ function tabVisible(t: Tab): boolean {
       return supports('combatLogs');
     case 'raids':
       return store.settings.isOfficer && supports('raids');
+    case 'loot':
+      return supports('loot');
     default:
       return true;
   }
@@ -216,6 +219,14 @@ onUnmounted(() => {
           Raids
         </button>
         <button
+          v-if="tabVisible('loot')"
+          class="nav-item"
+          :class="{ active: tab === 'loot' }"
+          @click="tab = 'loot'"
+        >
+          Loot
+        </button>
+        <button
           v-if="tabVisible('addons')"
           class="nav-item"
           :class="{ active: tab === 'addons' }"
@@ -286,6 +297,7 @@ onUnmounted(() => {
       <ForeverLogsView v-if="tabVisible('logs') && store.settings.activeClient === 'forever'" v-show="tab === 'logs'" />
       <LogsView v-else-if="tabVisible('logs')" v-show="tab === 'logs'" />
       <RaidsView v-if="tabVisible('raids')" v-show="tab === 'raids'" />
+      <LootView v-if="tabVisible('loot')" v-show="tab === 'loot'" />
       <SyncView v-if="tabVisible('sync')" v-show="tab === 'sync'" />
       <BackupsView v-if="tabVisible('backups')" v-show="tab === 'backups'" />
       <SettingsView v-show="tab === 'settings'" />
