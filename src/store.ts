@@ -121,6 +121,7 @@ export const store = reactive<Store>({
     isOfficer: false,
     isCouncil: false,
     isGuildMaster: false,
+    notGuildMember: false,
     autoUploadCharactersOff: false,
     autoUploadFightsOff: false,
     autoUploadRosterOff: false,
@@ -575,6 +576,9 @@ async function syncGuildDataToWeb() {
   store.guildSyncError = ''
   try {
     await api.syncGuildDataToWeb()
+    // A synced character links to the account: a guild character lets its
+    // fights upload (GET /me clears notGuildMember, the queue starts).
+    if (store.settings.notGuildMember) void refreshMe()
   } catch (e) {
     store.guildSyncError = errorText(e, 'sync_characters')
   } finally {

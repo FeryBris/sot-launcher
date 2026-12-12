@@ -51,6 +51,9 @@ export interface Settings {
    *  Guild roster tab is theirs; only the guild master's roster is accepted. */
   isCouncil: boolean
   isGuildMaster: boolean
+  /** GET /me: no character in the guild - the site refuses combat logs,
+   *  fights wait (forever_fight_queue::upload_pending). */
+  notGuildMember: boolean
   /** "Upload automatically" turned off for a Sync section (missing = on). */
   autoUploadCharactersOff: boolean
   /** Forever: live fights wait in the Logs list instead of uploading. */

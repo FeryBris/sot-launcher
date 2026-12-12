@@ -239,6 +239,11 @@ pub fn list(app: &AppHandle) -> ForeverFights {
 /// (the next call - after the next fight, or the watcher's retry tick -
 /// tries again). Does nothing while another run is still going.
 pub fn upload_pending(app: &AppHandle) {
+    // Not in the guild (GET /me): the site would refuse every fight - they
+    // stay queued until a guild character is linked (fetch_launcher_me).
+    if crate::settings::load_settings(app).is_ok_and(|s| s.not_guild_member) {
+        return;
+    }
     if UPLOADING.swap(true, Ordering::SeqCst) {
         return;
     }

@@ -180,6 +180,12 @@ pub struct Settings {
     pub is_council: bool,
     #[serde(default)]
     pub is_guild_master: bool,
+    /// GET /me said this account has no character in the guild: the site
+    /// refuses its combat logs (GuildMemberOnly), so fights wait instead of
+    /// uploading. Stored as "not", so older settings and a site without the
+    /// flag mean allowed.
+    #[serde(default)]
+    pub not_guild_member: bool,
     /// Automatic upload turned off for a Sync section (Characters, Guild
     /// roster): stored as "off", so a missing value - older settings, a game
     /// never set up - means on, the default.
@@ -277,6 +283,8 @@ pub struct GameProfile {
     #[serde(default)]
     pub is_guild_master: bool,
     #[serde(default)]
+    pub not_guild_member: bool,
+    #[serde(default)]
     pub auto_upload_characters_off: bool,
     #[serde(default)]
     pub auto_upload_roster_off: bool,
@@ -304,6 +312,7 @@ impl Settings {
             is_officer: std::mem::take(&mut self.is_officer),
             is_council: std::mem::take(&mut self.is_council),
             is_guild_master: std::mem::take(&mut self.is_guild_master),
+            not_guild_member: std::mem::take(&mut self.not_guild_member),
             auto_upload_characters_off: std::mem::take(&mut self.auto_upload_characters_off),
             auto_upload_roster_off: std::mem::take(&mut self.auto_upload_roster_off),
         };
@@ -320,6 +329,7 @@ impl Settings {
         self.is_officer = next.is_officer;
         self.is_council = next.is_council;
         self.is_guild_master = next.is_guild_master;
+        self.not_guild_member = next.not_guild_member;
         self.auto_upload_characters_off = next.auto_upload_characters_off;
         self.auto_upload_roster_off = next.auto_upload_roster_off;
         self.active_client = to;

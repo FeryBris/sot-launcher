@@ -111,9 +111,13 @@ async function cleanUp() {
   await run(() => api.cleanUpForeverFights())
 }
 
+/** No character in the guild (GET /me): the site refuses the fights, they wait here. */
+const blocked = computed(() => store.settings.discordSignedIn && store.settings.notGuildMember)
+
 const OUTCOME_TEXT = { kill: 'Kill', wipe: 'Wipe', incomplete: 'Incomplete' } as const
 
 function state(f: ForeverFight): { text: string; tone: string } {
+  if (f.status === 'pending' && blocked.value) return { text: 'Waiting', tone: 'warn' }
   if (f.status === 'pending') return lastError.value ? { text: 'Failed, retrying', tone: 'error' } : { text: 'Uploading', tone: 'busy' }
   if (f.status === 'ignored') return { text: 'Ignored', tone: '' }
   return { text: 'Not uploaded', tone: 'warn' }
@@ -123,7 +127,8 @@ function state(f: ForeverFight): { text: string; tone: string } {
 <template>
   <div class="tab-panel">
     <div class="status">
-      <span v-if="pending.length && lastError" class="state failed">Upload failed</span>
+      <span v-if="blocked" class="state failed">Guild members only</span>
+      <span v-else-if="pending.length && lastError" class="state failed">Upload failed</span>
       <span v-else-if="pending.length" class="state busy">Uploading</span>
       <span v-else-if="waiting.length" class="state idle">Waiting</span>
       <span v-else class="state done">Up to date</span>
@@ -135,14 +140,19 @@ function state(f: ForeverFight): { text: string; tone: string } {
           <template v-if="ignored.length"> · {{ ignored.length }} ignored</template>
         </template>
       </span>
-      <button class="btn accent sync-btn" :disabled="working || !waiting.length" @click="upload()">
+      <button class="btn accent sync-btn" :disabled="working || blocked || !waiting.length" @click="upload()">
         Upload all{{ waiting.length ? ` (${waiting.length})` : '' }}
       </button>
     </div>
     <div v-if="progress" class="progress">
       <span :style="{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }" />
     </div>
-    <p v-if="lastError && pending.length" class="hint error">Upload failed: {{ lastError }}</p>
+    <p v-if="blocked" class="hint error">
+      Only guild members can upload combat logs, and none of your account's characters is in the guild.
+      Log in to a guild character with the Companion running (it links the character to your account),
+      or ask an officer to link it. Your fights stay here and upload once it's linked.
+    </p>
+    <p v-else-if="lastError && pending.length" class="hint error">Upload failed: {{ lastError }}</p>
     <p v-if="loadError" class="hint error">{{ loadError }}</p>
     <p v-if="message" class="hint">{{ message }}</p>
 
@@ -199,7 +209,7 @@ function state(f: ForeverFight): { text: string; tone: string } {
           <td class="actions">
             <template v-if="f.status === 'fetched'">
               <button class="link" :disabled="working" @click="ignore([f.key], true)">Ignore</button>
-              <button class="link accent" :disabled="working" @click="upload([f.key])">Upload</button>
+              <button class="link accent" :disabled="working || blocked" @click="upload([f.key])">Upload</button>
             </template>
             <button v-else-if="f.status === 'ignored'" class="link" :disabled="working" @click="ignore([f.key], false)">
               Unignore

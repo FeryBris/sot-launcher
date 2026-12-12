@@ -1454,6 +1454,7 @@ pub async fn clear_discord_login(
     s.is_officer = false;
     s.is_council = false;
     s.is_guild_master = false;
+    s.not_guild_member = false;
     settings::save_settings(&app, &s)?;
     crate::debug_log::verbose(&app, "clear_discord_login", "signed out of discord");
     Ok(s)
@@ -1478,6 +1479,9 @@ struct MeUser {
     is_council: bool,
     #[serde(rename = "isGuildMaster", default)]
     is_guild_master: bool,
+    /// Missing on a site from before the guild-members-only rule: allowed.
+    #[serde(rename = "canUploadLogs", default)]
+    can_upload_logs: Option<bool>,
 }
 
 /// What fetch_launcher_me hands the frontend: the updated settings and the
@@ -1523,7 +1527,13 @@ pub async fn fetch_launcher_me(app: AppHandle, state: State<'_, AppState>) -> Re
         s.is_officer = body.user.is_officer;
         s.is_council = body.user.is_council;
         s.is_guild_master = body.user.is_guild_master;
+        let was_blocked = s.not_guild_member;
+        s.not_guild_member = body.user.can_upload_logs == Some(false);
         settings::save_settings(&app, &s)?;
+        // Just linked to a guild character: the fights kept waiting go now.
+        if was_blocked && !s.not_guild_member {
+            crate::forever_fight_queue::upload_pending(&app);
+        }
         Ok(LauncherMe { settings: s, guild_roster: body.guild_roster })
     }
     .await;
